@@ -16,6 +16,14 @@ resources:
 permissions:
   scopes:
     - read:jira-work
+    # Teamwork Graph (read-only). A missing scope silently drops objects
+    # from results, so each object type we read needs its own scope.
+    - read:graph:issue:jira
+    - read:graph:pull-request:external
+    - read:graph:deployment:external
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
 app:
   runtime:
     name: nodejs24.x

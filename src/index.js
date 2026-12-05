@@ -1,21 +1,32 @@
 import Resolver from '@forge/resolver';
-import api, { route } from '@forge/api';
+import { twgQueryAll, QUERIES, workItemAri, userAri } from './twg/client.js';
+
 const resolver = new Resolver();
 
-resolver.define('fetchLabels', async (req) => {
-  const key = req.context.extension.issue.key;
+// Temporary diagnostic: proves which Teamwork Graph hops work on this site for
+// the current user. Results are returned to the panel and written to the logs
+// (`forge logs`). Removed once the real panel lands.
+resolver.define('twgProbe', async ({ context }) => {
+  const cloudId = context.cloudId;
+  const issue = context.extension?.issue ?? {};
+  const issueAri = workItemAri(cloudId, issue.id);
+  const me = userAri(context.accountId);
 
-  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=labels`);
+  const run = async (name, query, variables, field) => {
+    const r = await twgQueryAll(name, query, variables, field, 1);
+    return { name, ok: r.ok, count: r.nodes.length, error: r.error ?? null, sample: r.nodes.slice(0, 3) };
+  };
 
-  const data = await res.json();
+  const results = await Promise.all([
+    run('assignedWork', QUERIES.assignedWork, { userId: me }, 'atlassianUserAssignedJiraWorkItems'),
+    run('userTeams', QUERIES.userTeams, { userId: me }, 'atlassianUserInTeams'),
+    run('linkedPullRequests', QUERIES.linkedPullRequests, { id: issueAri }, 'jiraWorkItemLinkedExternalPullRequests'),
+    run('linkedDeployments', QUERIES.linkedDeployments, { id: issueAri }, 'jiraWorkItemLinkedExternalDeployments'),
+  ]);
 
-  const label = data.fields.labels;
-  if (label == undefined) {
-    console.warn(`${key}: Failed to find labels`);
-    return [];
-  }
-
-  return label;
+  const report = { issueKey: issue.key, issueAri, results };
+  console.log('TWG_PROBE', JSON.stringify(report));
+  return report;
 });
 
 export const handler = resolver.getDefinitions();

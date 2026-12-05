@@ -1,41 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { events, invoke } from '@forge/bridge';
+import { invoke } from '@forge/bridge';
 
+// Temporary diagnostic panel: runs the Teamwork Graph probe and shows what
+// each query returned. Replaced by the Ripple Trace panel next.
 function App() {
-  const [data, setData] = useState(null);
-
-  const handleFetchSuccess = (data) => {
-    setData(data);
-    if (data.length === 0) {
-      throw new Error('No labels returned');
-    }
-  };
-  const handleFetchError = () => {
-    console.error('Failed to get label');
-  };
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    const fetchLabels = async () => invoke('fetchLabels');
-    fetchLabels().then(handleFetchSuccess).catch(handleFetchError);
-    const subscribeForIssueChangedEvent = () =>
-      events.on('JIRA_ISSUE_CHANGED', () => {
-        fetchLabels().then(handleFetchSuccess).catch(handleFetchError);
-      });
-    const subscription = subscribeForIssueChangedEvent();
-
-    return () => {
-      subscription.then((subscription) => subscription.unsubscribe());
-    };
+    invoke('twgProbe').then(setReport).catch((e) => setError(String(e?.message ?? e)));
   }, []);
 
-  if (!data) {
-    return <div>Loading...</div>;
-  }
-  const labels = data.map((label) => <div>{label}</div>);
+  if (error) return <div>Probe failed: {error}</div>;
+  if (!report) return <div>Checking Teamwork Graph…</div>;
+
   return (
-    <div>
-      <span>Issue labels:</span>
-      <div>{labels}</div>
+    <div style={{ fontFamily: 'sans-serif', fontSize: 13 }}>
+      <strong>Teamwork Graph probe for {report.issueKey}</strong>
+      <ul>
+        {report.results.map((r) => (
+          <li key={r.name}>
+            {r.ok ? '✅' : '❌'} {r.name}: {r.count} result(s){r.error ? ` (${r.error})` : ''}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
