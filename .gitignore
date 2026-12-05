@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+dist/
+static/*/build/
+
+# Forge local state
+/.forge/
+
+# Secrets and local env
+.env
+.env.*
+*.pem
+
+# Logs and test reports
+*.log
+TEST*.xml
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local AI agent guidance from the Forge template
+AGENTS.md
