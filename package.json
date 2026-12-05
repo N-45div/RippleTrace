@@ -2,7 +2,6 @@
   "name": "ripple-trace",
   "version": "0.1.0",
   "description": "Change impact analysis for regulated software teams, built on Atlassian Forge.",
-  "type": "module",
   "main": "src/index.js",
   "license": "MIT",
   "private": true,
