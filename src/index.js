@@ -1,5 +1,8 @@
+// Backend entry point. Each `resolver.define` is a function the UI can call
+// with `invoke('<name>', payload)` from @forge/bridge.
 import Resolver from '@forge/resolver';
 import { twgQueryAll, QUERIES, workItemAri, userAri } from './twg/client.js';
+import { runSetupStep, listSetupProjects } from './setup/steps.js';
 
 const resolver = new Resolver();
 
@@ -28,5 +31,12 @@ resolver.define('twgProbe', async ({ context }) => {
   console.log('TWG_PROBE', JSON.stringify(report));
   return report;
 });
+
+// Demo setup: list candidate projects, then run one step at a time.
+resolver.define('setupProjects', async () => listSetupProjects());
+
+resolver.define('setupStep', async ({ payload }) =>
+  runSetupStep({ step: payload?.step, projectKey: payload?.projectKey, siteUrl: payload?.siteUrl })
+);
 
 export const handler = resolver.getDefinitions();

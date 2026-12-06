@@ -10,15 +10,36 @@ modules:
       viewportSize: medium
       title: Ripple Trace
       icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+  # App page in Jira (Apps > Ripple Trace). Hosts the demo setup for now.
+  jira:globalPage:
+    - key: ripple-trace-home
+      resource: home
+      resolver:
+        function: resolver
+      render: native
+      title: Ripple Trace
+      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
   function:
     - key: resolver
       handler: index.handler
 resources:
   - key: panel
     path: src/frontend/panel.jsx
+  - key: home
+    path: src/frontend/home.jsx
 permissions:
   scopes:
     - read:jira-work
+    # Demo setup: create work items, links and remote links ...
+    - write:jira-work
+    # ... and work types, link types and the project's work type scheme
+    # (site-wide configuration; Jira itself still requires the user to be an admin).
+    - manage:jira-configuration
+    # Demo setup: design space and pages in Confluence.
+    - read:space:confluence
+    - write:confluence-space
+    - read:page:confluence
+    - write:page:confluence
     # Teamwork Graph (read-only). A missing scope silently drops objects
     # from results, so each object type we read needs its own scope.
     - read:graph:issue:jira
