@@ -16,6 +16,12 @@ import ForgeReconciler, {
   Inline,
   Link,
   Lozenge,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
   SectionMessage,
   Spinner,
   Stack,
@@ -26,6 +32,7 @@ import ForgeReconciler, {
   Tabs,
   Text,
   Tooltip,
+  User,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 
@@ -97,6 +104,105 @@ function ActionCounts({ summary, items }) {
   );
 }
 
+/**
+ * Approval state: approve the plan (with confirmation), show an approved
+ * plan, or warn that the impact drifted since it was approved.
+ */
+function PlanSection({ result, onApproved }) {
+  const [confirming, setConfirming] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [error, setError] = useState(null);
+  const { plan, planMatches, summary, root } = result;
+  const definite = summary.definite;
+
+  const approve = async () => {
+    setApproving(true);
+    setError(null);
+    try {
+      const { siteUrl } = await view.getContext();
+      const answer = await invoke('approvePlan', { siteUrl });
+      if (!answer.ok) setError(answer.error);
+      else {
+        setConfirming(false);
+        await onApproved();
+      }
+    } catch (e) {
+      setError(String(e?.message ?? e));
+    }
+    setApproving(false);
+  };
+
+  const approveButton = (label) => (
+    <Button appearance="primary" onClick={() => setConfirming(true)} isDisabled={definite === 0}>
+      {label}
+    </Button>
+  );
+
+  return (
+    <Stack space="space.100">
+      {plan && planMatches && (
+        <SectionMessage appearance="success" title="Re-verification plan approved">
+          <Inline space="space.050" alignBlock="center" shouldWrap>
+            <Text>Approved by</Text>
+            <User accountId={plan.accountId} />
+            <Text>{`on ${plan.approvedAt.slice(0, 10)} · ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}`}</Text>
+            {plan.record && (
+              <Link href={plan.record.url} openNewTab>
+                Change Impact Analysis record
+              </Link>
+            )}
+          </Inline>
+          {plan.recordError && <Text>{`The Confluence record could not be written: ${plan.recordError}`}</Text>}
+        </SectionMessage>
+      )}
+      {plan && !planMatches && (
+        <SectionMessage appearance="warning" title="Impact changed since the plan was approved">
+          <Text>
+            {`The links behind this analysis changed after approval on ${plan.approvedAt.slice(0, 10)} (fingerprint ${plan.fingerprint.slice(0, 12)} is now ${result.fingerprint.slice(0, 12)}). Review the items below and approve again; existing tasks are kept.`}
+          </Text>
+        </SectionMessage>
+      )}
+      {(!plan || !planMatches || plan.recordError) && (
+        <Inline space="space.100" alignBlock="center">
+          {approveButton(plan ? 'Re-approve plan' : 'Approve re-verification plan')}
+          {definite === 0 && <Text>Nothing definitely affected, so no plan is needed.</Text>}
+        </Inline>
+      )}
+      {error && (
+        <SectionMessage appearance="error" title="Approval failed">
+          <Text>{error}</Text>
+        </SectionMessage>
+      )}
+
+      <ModalTransition>
+        {confirming && (
+          <Modal onClose={() => setConfirming(false)}>
+            <ModalHeader>
+              <ModalTitle>Approve the re-verification plan?</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <Stack space="space.100">
+                <Text>
+                  {`This creates a sub-task under ${root.key} for each of the ${definite} definitely affected items (skipping any that already have one), and a Change Impact Analysis record in Confluence.`}
+                </Text>
+                <Text>You are recorded as the approver, with the analysis fingerprint.</Text>
+              </Stack>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" onClick={() => setConfirming(false)} isDisabled={approving}>
+                Cancel
+              </Button>
+              <Button appearance="primary" onClick={approve} isDisabled={approving}>
+                {approving ? 'Approving…' : 'Approve'}
+              </Button>
+            </ModalFooter>
+          </Modal>
+        )}
+      </ModalTransition>
+    </Stack>
+  );
+}
+
 function ImpactView() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -162,6 +268,8 @@ function ImpactView() {
           </Text>
         </SectionMessage>
       )}
+
+      <PlanSection result={result} onApproved={run} />
 
       {impacted.length > 0 && <DynamicTable head={IMPACT_HEAD} rows={impacted.map(impactRow)} />}
 

@@ -4,6 +4,8 @@ import Resolver from '@forge/resolver';
 import { twgQueryAll, QUERIES, workItemAri, userAri } from './twg/client.js';
 import { runSetupStep, listSetupProjects } from './setup/steps.js';
 import { analyzeIssue } from './analysis/analyze.js';
+import { approvePlan } from './plan/approve.js';
+import { readPlan } from './plan/store.js';
 
 const resolver = new Resolver();
 
@@ -38,9 +40,25 @@ resolver.define('twgProbe', async ({ context }) => {
 // cannot be pointed at another item.
 resolver.define('analyzeIssue', async ({ payload, context }) => {
   try {
-    return { ok: true, ...(await analyzeIssue(context.extension?.issue?.key, payload?.siteUrl)) };
+    const key = context.extension?.issue?.key;
+    const analysis = await analyzeIssue(key, payload?.siteUrl);
+    // Attach the approved plan, if any, so the panel can show whether the
+    // impact still matches what was approved (same fingerprint) or has drifted.
+    const plan = analysis.supported ? await readPlan(key) : null;
+    return { ok: true, ...analysis, plan, planMatches: Boolean(plan && plan.fingerprint === analysis.fingerprint) };
   } catch (error) {
     console.error('analyzeIssue failed', error);
+    return { ok: false, error: String(error?.message ?? error) };
+  }
+});
+
+// Approve the re-verification plan for the work item the panel is open on.
+// The approver is the signed-in user from the invocation context.
+resolver.define('approvePlan', async ({ payload, context }) => {
+  try {
+    return { ok: true, ...(await approvePlan(context.extension?.issue?.key, payload?.siteUrl, context.accountId)) };
+  } catch (error) {
+    console.error('approvePlan failed', error);
     return { ok: false, error: String(error?.message ?? error) };
   }
 });
