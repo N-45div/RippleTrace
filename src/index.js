@@ -3,6 +3,7 @@
 import Resolver from '@forge/resolver';
 import { twgQueryAll, QUERIES, workItemAri, userAri } from './twg/client.js';
 import { runSetupStep, listSetupProjects } from './setup/steps.js';
+import { analyzeIssue } from './analysis/analyze.js';
 
 const resolver = new Resolver();
 
@@ -30,6 +31,18 @@ resolver.define('twgProbe', async ({ context }) => {
   const report = { issueKey: issue.key, issueAri, results };
   console.log('TWG_PROBE', JSON.stringify(report));
   return report;
+});
+
+// Impact analysis for the work item the panel is open on. The key comes from
+// the invocation context (set by Jira), never from the payload, so the panel
+// cannot be pointed at another item.
+resolver.define('analyzeIssue', async ({ payload, context }) => {
+  try {
+    return { ok: true, ...(await analyzeIssue(context.extension?.issue?.key, payload?.siteUrl)) };
+  } catch (error) {
+    console.error('analyzeIssue failed', error);
+    return { ok: false, error: String(error?.message ?? error) };
+  }
 });
 
 // Demo setup: list candidate projects, then run one step at a time.

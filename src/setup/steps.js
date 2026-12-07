@@ -10,6 +10,7 @@
 //   4. docs    - Confluence design pages, plus remote links for pages and PRs
 import { route } from '@forge/api';
 import { jira, confluence, mapLimit } from '../platform/rest.js';
+import { siteOrigin } from '../platform/site.js';
 import { NODES, EDGES } from '../demo/insulin-pump.js';
 import { NODE_TYPES as T, EDGE_KINDS as E } from '../engine/model.js';
 import {
@@ -214,17 +215,6 @@ async function ensureDesignSpace(project) {
     if (!space) throw new Error(`Design space ${key} was created but cannot be read back yet. Run this step again.`);
   }
   return space;
-}
-
-/** Accept only an https site origin (no path), so links we write are well-formed. */
-function siteOrigin(siteUrl) {
-  try {
-    const url = new URL(siteUrl);
-    if (url.protocol === 'https:') return url.origin;
-  } catch {
-    // fall through
-  }
-  throw new Error('The page did not send a valid site URL.');
 }
 
 async function stepDocs({ projectKey, siteUrl }) {
