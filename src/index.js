@@ -6,6 +6,7 @@ import { runSetupStep, listSetupProjects } from './setup/steps.js';
 import { analyzeIssue } from './analysis/analyze.js';
 import { approvePlan } from './plan/approve.js';
 import { readPlan } from './plan/store.js';
+import { findProjectGaps, listAnalysableItems } from './analysis/gaps-live.js';
 
 const resolver = new Resolver();
 
@@ -62,6 +63,25 @@ resolver.define('approvePlan', async ({ payload, context }) => {
     return { ok: false, error: String(error?.message ?? error) };
   }
 });
+
+// Ripple Trace page: wrap a call so failures come back as { ok: false, error }.
+const answer = (name, fn) =>
+  resolver.define(name, async (request) => {
+    try {
+      return { ok: true, ...(await fn(request)) };
+    } catch (error) {
+      console.error(`${name} failed`, error);
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+
+// Traceability gaps and coverage for a whole space.
+answer('projectGaps', ({ payload }) => findProjectGaps(payload?.projectKey, payload?.siteUrl));
+
+// What-if: analyse any item without changing it. The key comes from the
+// payload here, but every read runs asUser, so Jira's own permissions apply.
+answer('listAnalysable', async ({ payload }) => ({ items: await listAnalysableItems(payload?.projectKey) }));
+answer('analyzeKey', ({ payload }) => analyzeIssue(payload?.issueKey, payload?.siteUrl));
 
 // Demo setup: list candidate projects, then run one step at a time.
 resolver.define('setupProjects', async () => listSetupProjects());
