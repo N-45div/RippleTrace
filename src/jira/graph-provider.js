@@ -126,6 +126,22 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
 
   return {
     /**
+     * Add work items that were already fetched (e.g. by a project search),
+     * with ISSUE_FIELDS. Remote links are not read: project-wide checks such
+     * as the gap finder only need Jira issue links.
+     */
+    ingest(fetched) {
+      for (const issue of fetched ?? []) {
+        if (!issues.get(issue.key)) issues.set(issue.key, toEntry(issue));
+      }
+    },
+
+    /** Every loaded work item that has a Ripple Trace type (for the gap finder). */
+    async listNodes() {
+      return [...issues.values()].filter((e) => e?.node.type).map((e) => e.node);
+    },
+
+    /**
      * Load everything within `depth` hops of `rootKey`, one bulk call per layer.
      * Answers the number of work items loaded.
      */

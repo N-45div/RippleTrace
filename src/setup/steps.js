@@ -11,6 +11,7 @@
 import { route } from '@forge/api';
 import { jira, confluence, mapLimit } from '../platform/rest.js';
 import { siteOrigin } from '../platform/site.js';
+import { assertProjectKey, searchIssues } from '../jira/search.js';
 import { NODES, EDGES } from '../demo/insulin-pump.js';
 import { NODE_TYPES as T, EDGE_KINDS as E } from '../engine/model.js';
 import {
@@ -33,16 +34,12 @@ import {
 
 export const STEPS = Object.freeze(['schema', 'items', 'links', 'docs']);
 
-// Jira project keys: uppercase letter, then letters, digits or underscores.
-// Checked before the key is used in JQL, so it cannot inject query text.
-const PROJECT_KEY = /^[A-Z][A-Z0-9_]{1,9}$/;
-
 // Calls in flight at once for steps that make many small requests.
 const CONCURRENCY = 5;
 
 /** Read the target project and refuse team-managed ones (their work types are per project). */
 async function getProject(projectKey) {
-  if (!PROJECT_KEY.test(projectKey ?? '')) throw new Error(`"${projectKey}" is not a valid Jira project key.`);
+  assertProjectKey(projectKey);
   const project = await jira('Read project', route`/rest/api/3/project/${projectKey}`);
   if (project.style === 'next-gen') {
     throw new Error(`${project.key} is a team-managed space. Ripple Trace setup needs a company-managed space.`);
@@ -50,20 +47,9 @@ async function getProject(projectKey) {
   return project;
 }
 
-/** Every work item in the project, with the requested fields (follows pagination). */
-async function searchProject(projectKey, fields) {
-  const issues = [];
-  let nextPageToken;
-  do {
-    const page = await jira('Search work items', route`/rest/api/3/search/jql`, {
-      method: 'POST',
-      body: { jql: `project = "${projectKey}" ORDER BY key ASC`, fields, maxResults: 100, nextPageToken },
-    });
-    issues.push(...(page.issues ?? []));
-    nextPageToken = page.nextPageToken;
-  } while (nextPageToken && issues.length < 2000);
-  return issues;
-}
+/** Every work item in the project, with the requested fields. */
+const searchProject = (projectKey, fields) =>
+  searchIssues(`project = "${assertProjectKey(projectKey)}" ORDER BY key ASC`, fields);
 
 /** Jira key for each demo key that already exists as a labelled work item. */
 function jiraKeysByDemoKey(issues) {

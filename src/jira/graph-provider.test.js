@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createJiraGraphProvider, remoteNodeOf } from './graph-provider.js';
 import { createMemoryProvider } from '../engine/memory-provider.js';
 import { computeImpact } from '../engine/impact.js';
+import { findGaps } from '../engine/gaps.js';
 import { ISSUE_TYPES, LINK_TYPES, REMOTE_LINK_KINDS } from './schema.js';
 import { NODE_TYPES as T, EDGE_KINDS as E } from '../engine/model.js';
 import { DEMO_GRAPH } from '../demo/insulin-pump.js';
@@ -66,7 +67,7 @@ function fakeJira({ nodes, edges }) {
       return remoteLinks.get(key) ?? [];
     },
   });
-  return { provider, keyOf, calls };
+  return { provider, keyOf, calls, issues };
 }
 
 // Compare analyses by what they decided, translated into provider keys.
@@ -121,4 +122,25 @@ test('remoteNodeOf understands our links and native Confluence page links', () =
   assert.equal(native.node.key, 'page:98765');
   assert.equal(native.kind, E.DOCUMENTS);
   assert.equal(remoteNodeOf({ globalId: 'https://example.com', object: {} }), null);
+});
+
+test('gaps found from ingested Jira data match the in-memory gaps', async () => {
+  const expected = await findGaps(createMemoryProvider(DEMO_GRAPH));
+
+  // Simulate a project search: ingest every work item, never fetch.
+  const { keyOf, issues } = fakeJira(DEMO_GRAPH);
+  const provider = createJiraGraphProvider({
+    fetchIssues: async () => {
+      throw new Error('ingested data must not trigger fetches');
+    },
+    fetchRemoteLinks: async () => [],
+  });
+  provider.ingest([...issues.values()]);
+
+  const actual = await findGaps(provider);
+  assert.deepEqual(
+    actual.map((g) => `${g.key}:${g.gap}`).sort(),
+    expected.map((g) => `${keyOf.get(g.key)}:${g.gap}`).sort()
+  );
+  assert.equal((await provider.listNodes()).length, 36);
 });
