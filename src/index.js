@@ -42,7 +42,7 @@ resolver.define('twgProbe', async ({ context }) => {
 resolver.define('analyzeIssue', async ({ payload, context }) => {
   try {
     const key = context.extension?.issue?.key;
-    const analysis = await analyzeIssue(key, payload?.siteUrl);
+    const analysis = await analyzeIssue(key, payload?.siteUrl, context.cloudId);
     // Attach the approved plan, if any, so the panel can show whether the
     // impact still matches what was approved (same fingerprint) or has drifted.
     const plan = analysis.supported ? await readPlan(key) : null;
@@ -57,7 +57,7 @@ resolver.define('analyzeIssue', async ({ payload, context }) => {
 // The approver is the signed-in user from the invocation context.
 resolver.define('approvePlan', async ({ payload, context }) => {
   try {
-    return { ok: true, ...(await approvePlan(context.extension?.issue?.key, payload?.siteUrl, context.accountId)) };
+    return { ok: true, ...(await approvePlan(context.extension?.issue?.key, payload?.siteUrl, context.accountId, context.cloudId)) };
   } catch (error) {
     console.error('approvePlan failed', error);
     return { ok: false, error: String(error?.message ?? error) };
@@ -81,7 +81,7 @@ answer('projectGaps', ({ payload }) => findProjectGaps(payload?.projectKey, payl
 // What-if: analyse any item without changing it. The key comes from the
 // payload here, but every read runs asUser, so Jira's own permissions apply.
 answer('listAnalysable', async ({ payload }) => ({ items: await listAnalysableItems(payload?.projectKey) }));
-answer('analyzeKey', ({ payload }) => analyzeIssue(payload?.issueKey, payload?.siteUrl));
+answer('analyzeKey', ({ payload, context }) => analyzeIssue(payload?.issueKey, payload?.siteUrl, context.cloudId));
 
 // Demo setup: list candidate projects, then run one step at a time.
 resolver.define('setupProjects', async () => listSetupProjects());

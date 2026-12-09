@@ -21,6 +21,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** ARI helpers. The site id is the cloudId Forge passes in every invocation context. */
 export const workItemAri = (cloudId, issueId) => `ari:cloud:jira:${cloudId}:issue/${issueId}`;
 export const userAri = (accountId) => `ari:cloud:identity::user/${accountId}`;
+export const pageAri = (cloudId, pageId) => `ari:cloud:confluence:${cloudId}:page/${pageId}`;
 
 /**
  * Run one GraphQL query against TWG as the current user.
@@ -82,13 +83,21 @@ export async function twgQueryAll(opName, queryText, variables, field, maxPages 
 export const QUERIES = Object.freeze({
   linkedPullRequests: `query OP($id: ID!, $first: Int, $after: String) {
     jiraWorkItemLinkedExternalPullRequests(id: $id, first: $first, after: $after) {
-      edges { node { __typename ... on ExternalPullRequest { id displayName title url status lastUpdatedAt } } }
+      edges { node { __typename ... on ExternalPullRequest { id displayId displayName title url status lastUpdatedAt author { name ... on AtlassianUser { accountId } } } } }
       pageInfo { hasNextPage endCursor }
     }
   }`,
   linkedDeployments: `query OP($id: ID!, $first: Int, $after: String) {
     jiraWorkItemLinkedExternalDeployments(id: $id, first: $first, after: $after) {
       edges { node { __typename ... on ExternalDeployment { id displayName url state environment { displayName type } } } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }`,
+  // Field names checked against the AtlassianUser reference: accountId and
+  // name (there is no displayName on graph users).
+  pageOwners: `query OP($id: ID!, $first: Int, $after: String) {
+    confluencePageOwners(id: $id, first: $first, after: $after) {
+      edges { node { __typename ... on AtlassianUser { accountId name } } }
       pageInfo { hasNextPage endCursor }
     }
   }`,

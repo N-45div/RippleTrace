@@ -98,9 +98,9 @@ async function writeRecord(projectKey, analysis, plan, site) {
  * Approve the plan for `issueKey` as `accountId`.
  * Answers { plan, created } where created says whether anything new was made.
  */
-export async function approvePlan(issueKey, siteUrl, accountId) {
+export async function approvePlan(issueKey, siteUrl, accountId, cloudId) {
   const site = siteOrigin(siteUrl);
-  const analysis = await analyzeIssue(issueKey, site);
+  const analysis = await analyzeIssue(issueKey, site, cloudId);
   if (!analysis.supported) throw new Error(`${issueKey} is not a change request, requirement or risk control.`);
   const projectKey = issueKey.split('-')[0];
 

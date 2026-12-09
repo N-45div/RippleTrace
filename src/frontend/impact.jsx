@@ -2,7 +2,7 @@
 // panel (this work item) and the Ripple Trace page (what-if on any item), so
 // both show a ripple the same way.
 import React from 'react';
-import { DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Strong, Text, Tooltip } from '@forge/react';
+import { DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Strong, Text, Tooltip, User } from '@forge/react';
 
 // Lozenge colour per action, strongest first (see engine/model.js ACTIONS).
 export const ACTION_STYLE = {
@@ -19,9 +19,29 @@ const IMPACT_HEAD = {
     { key: 'action', content: 'Action' },
     { key: 'item', content: 'Item' },
     { key: 'type', content: 'Type' },
+    { key: 'owner', content: 'Owner' },
     { key: 'why', content: 'Why' },
   ],
 };
+
+/**
+ * Who should act: the Jira assignee, the page owner or the pull request
+ * author. Owners found through Teamwork Graph are marked as such.
+ */
+function Owner({ owner }) {
+  if (!owner) return <Text>Unassigned</Text>;
+  const who = owner.accountId ? <User accountId={owner.accountId} /> : <Text>{owner.displayName}</Text>;
+  return owner.source === 'teamwork-graph' ? (
+    <Tooltip content="Found through Teamwork Graph">
+      <Inline space="space.050" alignBlock="center">
+        {who}
+        <Lozenge appearance="new">graph</Lozenge>
+      </Inline>
+    </Tooltip>
+  ) : (
+    who
+  );
+}
 
 /** A link to an item if it has a URL, otherwise its title. */
 export function ItemLink({ item }) {
@@ -53,6 +73,7 @@ function impactRow(item) {
       },
       { key: 'item', content: <ItemLink item={item} /> },
       { key: 'type', content: item.typeLabel },
+      { key: 'owner', content: <Owner owner={item.owner} /> },
       { key: 'why', content: item.why },
     ],
   };
@@ -121,5 +142,11 @@ export function NotAnalysable({ root }) {
 }
 
 /** One-line provenance: fingerprint, rule set and how much was read. */
-export const provenance = (result) =>
-  `Fingerprint ${result.fingerprint.slice(0, 12)} · ${result.ruleset} · ${result.stats.workItemsRead} work items read in ${result.stats.ms} ms`;
+export function provenance(result) {
+  const base = `Fingerprint ${result.fingerprint.slice(0, 12)} · ${result.ruleset} · ${result.stats.workItemsRead} work items read in ${result.stats.ms} ms`;
+  const twg = result.stats.teamworkGraph;
+  if (!twg || twg.queries === 0) return base;
+  const found = `${twg.pullRequests} pull request${twg.pullRequests === 1 ? '' : 's'}, ${twg.pageOwners} page owner${twg.pageOwners === 1 ? '' : 's'}`;
+  const failed = twg.failed ? `, ${twg.failed} failed (${twg.lastError})` : '';
+  return `${base} · Teamwork Graph: ${twg.queries} queries, ${found}${failed}`;
+}

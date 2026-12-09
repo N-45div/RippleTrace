@@ -52,6 +52,20 @@ export function remoteNodeOf(link) {
   return null;
 }
 
+/** A graph node for a Teamwork Graph ExternalPullRequest. */
+export function pullRequestNode(key, pr) {
+  const number = pr.displayId ? `#${pr.displayId} ` : '';
+  return {
+    key,
+    type: T.PULL_REQUEST,
+    title: `${number}${pr.title ?? pr.displayName ?? 'Pull request'}`,
+    url: pr.url ?? null,
+    status: pr.status ?? null,
+    owner: pr.author?.accountId ? { accountId: pr.author.accountId, displayName: pr.author.name ?? null, source: 'teamwork-graph' } : null,
+    source: 'teamwork-graph',
+  };
+}
+
 /**
  * @param {object} deps
  * @param {(keys: string[]) => Promise<object[]>} deps.fetchIssues
@@ -60,8 +74,11 @@ export function remoteNodeOf(link) {
  * @param {(key: string) => Promise<object[]>} deps.fetchRemoteLinks
  *        Remote links of one work item.
  * @param {string} [deps.siteUrl]  Site origin, for building browse links.
+ * @param {(issue: {key: string, id: string}) => Promise<object[]>} [deps.fetchLinkedPullRequests]
+ *        Optional (Teamwork Graph): pull requests linked to a requirement, as
+ *        ExternalPullRequest objects { id, title, displayName, url, status, author }.
  */
-export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl = '' }) {
+export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl = '', fetchLinkedPullRequests }) {
   // key -> { node, edges } for work items, or null when Jira did not return it.
   const issues = new Map();
   // key -> { node, edges } for pages and pull requests found via remote links.
@@ -86,7 +103,7 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
       if (link.outwardIssue?.key) edges.push({ kind, dir: 'out', key: link.outwardIssue.key });
       if (link.inwardIssue?.key) edges.push({ kind, dir: 'in', key: link.inwardIssue.key });
     }
-    return { node, edges };
+    return { id: issue.id, node, edges };
   };
 
   // Attach design pages and pull requests to a requirement. In the canonical
@@ -100,6 +117,18 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
       remote.edges.push({ kind: found.kind, dir: 'out', key: entry.node.key });
       remotes.set(found.node.key, remote);
       entry.edges.push({ kind: found.kind, dir: 'in', key: found.node.key });
+    }
+
+    // Real pull requests from the linked dev tool, via Teamwork Graph.
+    if (fetchLinkedPullRequests && entry.id) {
+      for (const pr of (await fetchLinkedPullRequests({ key: entry.node.key, id: entry.id })) ?? []) {
+        if (!pr?.id) continue;
+        const key = `pr:${pr.id}`;
+        const remote = remotes.get(key) ?? { node: pullRequestNode(key, pr), edges: [] };
+        remote.edges.push({ kind: E.CODES, dir: 'out', key: entry.node.key });
+        remotes.set(key, remote);
+        entry.edges.push({ kind: E.CODES, dir: 'in', key });
+      }
     }
   };
 
@@ -158,6 +187,31 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
         layer = [...next];
       }
       return [...issues.values()].filter(Boolean).length;
+    },
+
+    /**
+     * Fill in owners of the Confluence pages found so far, e.g. from Teamwork
+     * Graph. `fetchPageOwners(pageId)` answers [{ accountId, name }]. Only real
+     * Confluence page ids (digits) are asked about. Answers the number of
+     * pages that got an owner.
+     */
+    async enrichPageOwners(fetchPageOwners) {
+      const pages = [...remotes.values()]
+        .map((r) => r.node)
+        .filter((n) => n.type === T.DESIGN_PAGE && !n.owner && /^page:\d+$/.test(n.key));
+      let enriched = 0;
+      for (let i = 0; i < pages.length; i += CONCURRENCY) {
+        await Promise.all(
+          pages.slice(i, i + CONCURRENCY).map(async (page) => {
+            const owners = (await fetchPageOwners(page.key.slice('page:'.length))) ?? [];
+            const first = owners.find((o) => o?.accountId);
+            if (!first) return;
+            page.owner = { accountId: first.accountId, displayName: first.name ?? null, source: 'teamwork-graph' };
+            enriched += 1;
+          })
+        );
+      }
+      return enriched;
     },
 
     async getNode(key) {

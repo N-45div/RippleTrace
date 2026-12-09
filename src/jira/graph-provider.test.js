@@ -144,3 +144,42 @@ test('gaps found from ingested Jira data match the in-memory gaps', async () => 
   );
   assert.equal((await provider.listNodes()).length, 36);
 });
+
+test('Teamwork Graph pull requests join the ripple as code reviews, with their author', async () => {
+  const { keyOf, issues } = fakeJira(DEMO_GRAPH);
+  const srs1 = keyOf.get('SRS-1');
+  const provider = createJiraGraphProvider({
+    fetchIssues: async (keys) => keys.map((k) => issues.get(k)).filter(Boolean),
+    fetchRemoteLinks: async () => [],
+    fetchLinkedPullRequests: async ({ key, id }) => {
+      assert.ok(id, 'the numeric issue id is passed for the ARI');
+      return key === srs1
+        ? [{ id: 'ari:pr/1', displayId: '42', title: 'Raise bolus cap', url: 'https://github.com/x/y/pull/42', status: 'OPEN', author: { name: 'Sam Okafor', accountId: 'acc-sam' } }]
+        : [];
+    },
+  });
+  await provider.preload(keyOf.get('CR-1'), 5);
+  const result = await computeImpact(keyOf.get('CR-1'), provider);
+  const pr = result.impacted.find((i) => i.key === 'pr:ari:pr/1');
+  assert.ok(pr, 'the PR is in the ripple');
+  assert.equal(pr.action, 'CODE_REVIEW');
+  assert.equal(pr.title, '#42 Raise bolus cap');
+  assert.equal(pr.owner.accountId, 'acc-sam');
+  assert.ok(result.summary.owners.some((o) => o.accountId === 'acc-sam'));
+});
+
+test('page owners from Teamwork Graph fill in design page owners', async () => {
+  const { provider, keyOf } = fakeJira(DEMO_GRAPH);
+  await provider.preload(keyOf.get('CR-1'), 5);
+  const asked = [];
+  const enriched = await provider.enrichPageOwners(async (pageId) => {
+    asked.push(pageId);
+    return [{ accountId: `owner-${pageId}`, name: 'Priya Raman' }];
+  });
+  assert.ok(enriched > 0);
+  assert.ok(asked.every((id) => /^\d+$/.test(id)), 'only numeric page ids are queried');
+  const result = await computeImpact(keyOf.get('CR-1'), provider);
+  const page = result.impacted.find((i) => i.type === 'designPage');
+  assert.equal(page.owner.displayName, 'Priya Raman');
+  assert.equal(page.owner.source, 'teamwork-graph');
+});
