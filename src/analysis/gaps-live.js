@@ -24,7 +24,7 @@ async function projectSnapshot(projectKey, site) {
  *   hazards:      hazards with at least one risk control
  */
 export async function findProjectGaps(projectKey, siteUrl) {
-  const site = siteOrigin(siteUrl);
+  const site = siteUrl ? siteOrigin(siteUrl) : '';
   const provider = await projectSnapshot(projectKey, site);
   const nodes = await provider.listNodes();
   const gaps = await findGaps(provider);

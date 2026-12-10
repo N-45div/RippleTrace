@@ -10,7 +10,7 @@ import { siteOrigin } from '../platform/site.js';
 import { createJiraGraphProvider, ISSUE_FIELDS } from '../jira/graph-provider.js';
 import { twgQueryAll, QUERIES, workItemAri, pageAri } from '../twg/client.js';
 import { computeImpact } from '../engine/impact.js';
-import { NODE_TYPES as T, NODE_TYPE_LABELS, RULESET_VERSION } from '../engine/model.js';
+import { NODE_TYPES as T, NODE_TYPE_LABELS, RULESET_VERSION, EDGE_LABELS } from '../engine/model.js';
 
 // The engine looks at most this many hops away from the change. Preloading
 // one more layer means every neighbour the engine asks about is cached.
@@ -85,6 +85,9 @@ function forDisplay(item) {
     via: item.via,
     depth: item.depth,
     why: item.why,
+    // The chain of links behind this item, e.g. ["AUR-5 implements AUR-20",
+    // "AUR-20 mitigates AUR-17"]. Each step reads from the item reached so far.
+    trail: item.path.map((step) => `${step.from} ${EDGE_LABELS[step.kind]?.[step.dir] ?? step.kind} ${step.to}`),
   };
 }
 
@@ -97,7 +100,7 @@ export async function analyzeIssue(issueKey, siteUrl, cloudId) {
   if (!ISSUE_KEY.test(issueKey ?? '')) throw new Error(`"${issueKey}" is not a Jira work item key.`);
   const started = Date.now();
   const twg = { queries: 0, ok: 0, failed: 0, pullRequests: 0, pageOwners: 0, lastError: null };
-  const provider = createLiveProvider(siteOrigin(siteUrl), cloudId, twg);
+  const provider = createLiveProvider(siteUrl ? siteOrigin(siteUrl) : '', cloudId, twg);
 
   const loaded = await provider.preload(issueKey, MAX_DEPTH + 1);
   if (cloudId) {

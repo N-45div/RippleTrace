@@ -1,0 +1,114 @@
+// Shape analysis results for the Rovo agent.
+//
+// What an action returns is what the agent reasons over, so these answers are
+// compact, carry only facts the engine decided, and state their own limits
+// (read-only, no compliance claims). Pure functions: unit tested.
+
+// Rovo item references look like Jira keys (AUR-5) or demo keys (SRS-1, SDD-4.2).
+// Strict, so a hallucinated input can never inject text into JQL.
+const ITEM_REF = /^[A-Z][A-Z0-9]*-[0-9]+(?:\.[0-9]+)?$/;
+const PROJECT_REF = /^[A-Z][A-Z0-9_]{1,9}$/;
+
+/** Normalise an item reference from the model ("srs-1 " -> "SRS-1"), or null if invalid. */
+export function itemRef(raw) {
+  const value = String(raw ?? '').trim().toUpperCase();
+  return ITEM_REF.test(value) ? value : null;
+}
+
+/** Normalise a project key from the model, or null if invalid. */
+export function projectRef(raw) {
+  const value = String(raw ?? '').trim().toUpperCase();
+  return PROJECT_REF.test(value) ? value : null;
+}
+
+/** True if `item` is the one the user means: by Jira key or by demo-key prefix ("TC-9: ..."). */
+export const matchesRef = (item, ref) => item.key === ref || (item.title ?? '').toUpperCase().startsWith(`${ref}:`);
+
+const NOTE =
+  'Read-only analysis by Ripple Trace. It supports evidence for IEC 62304 change control; it does not establish compliance. ' +
+  'A person approves the re-verification plan in the Ripple Trace panel on the change.';
+
+function itemLine(item) {
+  return {
+    item: item.key,
+    title: item.title,
+    type: item.typeLabel,
+    action: item.actionLabel,
+    definite: !item.conditional,
+    onlyIfChanged: item.conditional ? item.via : undefined,
+    why: item.why,
+    standard: item.reference,
+    owner: item.owner?.displayName ?? undefined,
+  };
+}
+
+/** Answer for "what does changing X affect?". `plan` is the stored plan or null. */
+export function formatAnalysis(analysis, plan) {
+  if (!analysis.supported) {
+    return {
+      change: analysis.root.key,
+      result: `${analysis.root.key} is a ${analysis.root.typeLabel ?? 'work item'}; impact analysis starts from a Change Request, Requirement or Risk Control.`,
+    };
+  }
+  const s = analysis.summary;
+  return {
+    change: `${analysis.root.key}: ${analysis.root.title}`,
+    summary: `${s.total} items affected: ${s.definite} definitely, ${s.conditional} only if a reviewed item changes. Safety-relevant: ${s.safetyRelevant ? 'yes' : 'no'}.`,
+    definitelyAffected: analysis.impacted.filter((i) => !i.conditional).map(itemLine),
+    affectedOnlyIf: analysis.impacted.filter((i) => i.conditional).map(itemLine),
+    fingerprint: analysis.fingerprint,
+    ruleset: analysis.ruleset,
+    approvedPlan: plan
+      ? {
+          approvedOn: plan.approvedAt?.slice(0, 10),
+          tasks: plan.tasks?.length ?? 0,
+          stillMatches: plan.fingerprint === analysis.fingerprint,
+          record: plan.record?.url ?? undefined,
+        }
+      : 'none yet',
+    note: NOTE,
+  };
+}
+
+/** Answer for "why is Y affected by changing X?". */
+export function explainItem(analysis, ref) {
+  if (!analysis.supported) return formatAnalysis(analysis, null);
+  const item = [...analysis.changed, ...analysis.impacted].find((i) => matchesRef(i, ref));
+  if (!item) {
+    return {
+      item: ref,
+      affected: false,
+      result: `${ref} is not affected by changing ${analysis.root.key}: no traceability link path reaches it within 4 hops.`,
+      fingerprint: analysis.fingerprint,
+    };
+  }
+  return {
+    item: `${item.key}: ${item.title}`,
+    affected: true,
+    action: item.actionLabel,
+    definite: !item.conditional,
+    onlyIfChanged: item.conditional ? item.via : undefined,
+    why: item.why,
+    linkPath: item.trail,
+    standard: item.reference,
+    fingerprint: analysis.fingerprint,
+    note: NOTE,
+  };
+}
+
+/** Answer for "what traceability gaps does space P have?". */
+export function formatGaps(result) {
+  const c = result.coverage;
+  const pct = (v) => (v.total ? `${v.covered}/${v.total}` : 'n/a');
+  return {
+    space: result.projectKey,
+    itemsScanned: result.scanned,
+    coverage: {
+      leafRequirementsWithTest: pct(c.requirements),
+      riskControlsVerified: pct(c.riskControls),
+      hazardsWithRiskControl: pct(c.hazards),
+    },
+    gaps: result.gaps.map((g) => ({ item: g.key, title: g.title, type: g.typeLabel, gap: g.label })),
+    note: 'Gaps are links an auditor would expect but that do not exist yet. Read-only scan by Ripple Trace.',
+  };
+}
