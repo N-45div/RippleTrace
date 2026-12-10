@@ -91,3 +91,6 @@ resolver.define('setupStep', async ({ payload }) =>
 );
 
 export const handler = resolver.getDefinitions();
+
+// Rovo agent actions (see manifest.yml rovo:agent and action modules).
+export { analyzeImpactAction, explainItemAction, findGapsAction } from './rovo/actions.js';

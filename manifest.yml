@@ -19,14 +19,76 @@ modules:
       render: native
       title: Ripple Trace
       icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+  # Rovo agent: answers impact, explanation and gap questions in Rovo chat.
+  # Read-only by design: approval stays a human step in the issue panel.
+  rovo:agent:
+    - key: ripple-auditor
+      name: Ripple Auditor
+      description: Explains what a change to regulated software affects, why, and which traceability links are missing.
+      prompt: resource:rovo-agent;prompts/ripple-auditor.txt
+      conversationStarters:
+        - What does changing CR-1 affect?
+        - Why is TC-9 affected by CR-1?
+        - Which traceability gaps does space AUR have?
+      actions:
+        - analyze-impact
+        - explain-item
+        - find-gaps
+  action:
+    - key: analyze-impact
+      name: Analyse change impact
+      function: actionAnalyzeImpact
+      actionVerb: GET
+      description: Deterministic impact of changing a change request, requirement or risk control. Returns affected risk controls, hazards, tests, documents and PRs, the action each needs and why, plus fingerprint and approval status.
+      inputs:
+        changeKey:
+          title: Change key
+          type: string
+          required: false
+          description: Key of the change request, requirement or risk control, e.g. CR-1, SRS-5 or AUR-2. Leave empty to use the work item being viewed.
+    - key: explain-item
+      name: Explain why an item is affected
+      function: actionExplainItem
+      actionVerb: GET
+      description: Explains why one item is affected by a change, as the chain of traceability links from the change to the item, with the action required and the standard clause it supports.
+      inputs:
+        changeKey:
+          title: Change key
+          type: string
+          required: false
+          description: Key of the change, e.g. CR-1 or AUR-2. Leave empty to use the work item being viewed.
+        itemKey:
+          title: Item key
+          type: string
+          required: true
+          description: Key of the item to explain, e.g. TC-9, HAZ-1 or AUR-14.
+    - key: find-gaps
+      name: Find traceability gaps
+      function: actionFindGaps
+      actionVerb: GET
+      description: Scans a Jira space for traceability gaps an auditor would find (untested requirements, unverified or unimplemented risk controls, unmitigated hazards, orphan tests) and returns coverage figures.
+      inputs:
+        projectKey:
+          title: Jira space key
+          type: string
+          required: false
+          description: Key of the Jira space to scan, e.g. AUR. Leave empty to use the space being viewed.
   function:
     - key: resolver
       handler: index.handler
+    - key: actionAnalyzeImpact
+      handler: index.analyzeImpactAction
+    - key: actionExplainItem
+      handler: index.explainItemAction
+    - key: actionFindGaps
+      handler: index.findGapsAction
 resources:
   - key: panel
     path: src/frontend/panel.jsx
   - key: home
     path: src/frontend/home.jsx
+  - key: rovo-agent
+    path: rovo
 permissions:
   scopes:
     - read:jira-work
