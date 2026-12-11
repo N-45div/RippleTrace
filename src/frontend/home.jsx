@@ -92,9 +92,16 @@ function GapsView({ projectKey }) {
   if (!result) return <Spinner label="Scanning for gaps" />;
   if (result.scanned === 0) {
     return (
-      <SectionMessage appearance="information" title="No Ripple Trace items in this space">
-        <Text>Use the Demo setup tab to create the Aurora Pump demo, or add Requirements, Risk Controls, Hazards and Test Cases.</Text>
-      </SectionMessage>
+      <Stack space="space.200">
+        <SectionMessage appearance="information" title="No Ripple Trace items in this space">
+          <Text>Use the Demo setup tab to create the Aurora Pump demo, or add Requirements, Risk Controls, Hazards and Test Cases.</Text>
+        </SectionMessage>
+        <Inline>
+          <Button appearance="subtle" onClick={scan} isDisabled={loading}>
+            {loading ? 'Scanning…' : 'Scan again'}
+          </Button>
+        </Inline>
+      </Stack>
     );
   }
 
@@ -209,17 +216,21 @@ const STEP_HEAD = {
   ],
 };
 
-function SetupView({ projectKey }) {
+function SetupView({ projectKey, onFinished }) {
   // Per-step state: { status, result }.
   const [progress, setProgress] = useState({});
   const [running, setRunning] = useState(false);
+  // 'ok' once every step finished, so we can say what to look at next.
+  const [outcome, setOutcome] = useState(null);
 
   const update = (id, patch) => setProgress((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
 
   // Run the steps in order and stop at the first failure.
   const runSetup = async () => {
     setRunning(true);
+    setOutcome(null);
     setProgress(Object.fromEntries(STEPS.map((s) => [s.id, { status: 'waiting', result: '' }])));
+    let failed = false;
     for (const step of STEPS) {
       update(step.id, { status: 'running' });
       try {
@@ -227,10 +238,14 @@ function SetupView({ projectKey }) {
         update(step.id, { status: 'done', result: answer.summary });
       } catch (e) {
         update(step.id, { status: 'failed', result: String(e?.message ?? e) });
+        failed = true;
         break;
       }
     }
     setRunning(false);
+    setOutcome(failed ? 'failed' : 'ok');
+    // Let the other tabs re-read the space: it has new items now.
+    onFinished?.();
   };
 
   const rows = STEPS.map((step) => {
@@ -264,6 +279,14 @@ function SetupView({ projectKey }) {
         </Button>
       </Inline>
       <DynamicTable head={STEP_HEAD} rows={rows} />
+      {outcome === 'ok' && (
+        <SectionMessage appearance="success" title="Demo data is ready">
+          <Text>
+            Open the Traceability gaps tab to see the deliberate gaps, or open the change request whose summary starts
+            with CR-1 to see its ripple in the Ripple Trace panel.
+          </Text>
+        </SectionMessage>
+      )}
     </Stack>
   );
 }
@@ -274,6 +297,9 @@ function App() {
   const [projects, setProjects] = useState(null);
   const [project, setProject] = useState(null);
   const [loadError, setLoadError] = useState(null);
+  // Bumped when the demo setup finishes. It is part of the gaps and what-if
+  // views' keys, so React remounts them and they scan the new data.
+  const [dataVersion, setDataVersion] = useState(0);
 
   // Load the space picker once. Default to AUR (the demo space) if present.
   useEffect(() => {
@@ -291,7 +317,7 @@ function App() {
 
   return (
     <Stack space="space.200">
-      <Heading as="h1">Ripple Trace</Heading>
+      {/* No page heading: Jira already shows the app title above the page. */}
       {projects.length === 0 ? (
         <SectionMessage appearance="warning" title="No company-managed spaces">
           <Text>Create a company-managed Jira space first, then reload this page.</Text>
@@ -309,13 +335,13 @@ function App() {
               <Tab>Demo setup</Tab>
             </TabList>
             <TabPanel>
-              <Box paddingBlock="space.200">{project && <GapsView projectKey={project.value} />}</Box>
+              <Box paddingBlock="space.200">{project && <GapsView key={`${project.value}-${dataVersion}`} projectKey={project.value} />}</Box>
             </TabPanel>
             <TabPanel>
-              <Box paddingBlock="space.200">{project && <WhatIfView projectKey={project.value} />}</Box>
+              <Box paddingBlock="space.200">{project && <WhatIfView key={`${project.value}-${dataVersion}`} projectKey={project.value} />}</Box>
             </TabPanel>
             <TabPanel>
-              <Box paddingBlock="space.200">{project && <SetupView projectKey={project.value} />}</Box>
+              <Box paddingBlock="space.200">{project && <SetupView projectKey={project.value} onFinished={() => setDataVersion((v) => v + 1)} />}</Box>
             </TabPanel>
           </Tabs>
         </>
