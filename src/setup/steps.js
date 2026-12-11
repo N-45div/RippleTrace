@@ -56,6 +56,39 @@ function jiraKeysByDemoKey(issues) {
   return new Map([...indexDemoIssues(issues)].map(([demoKey, issue]) => [demoKey, issue.key]));
 }
 
+// Demo keys that should exist as Jira work items (pages and PRs do not).
+const DEMO_WORK_ITEMS = NODES.filter((node) => ISSUE_TYPES[node.type]).map((node) => node.key);
+
+// How long to wait for Jira search to catch up with newly created items.
+const SEARCH_ATTEMPTS = 6;
+const SEARCH_PAUSE_MS = 2000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Every work item in the project, once all demo items are searchable.
+ *
+ * Jira search is eventually consistent: items created a few seconds ago by
+ * the "items" step may not be found yet. Linking from an incomplete list
+ * silently skipped links in the first live run, so we wait (up to ~10 s,
+ * well inside the 25 s limit) and fail loudly if items are still missing.
+ */
+async function searchDemoItems(projectKey, fields) {
+  for (let attempt = 1; ; attempt += 1) {
+    const issues = await searchProject(projectKey, fields);
+    const found = indexDemoIssues(issues);
+    const missing = DEMO_WORK_ITEMS.filter((key) => !found.has(key));
+    if (!missing.length) return issues;
+    if (attempt >= SEARCH_ATTEMPTS) {
+      throw new Error(
+        `Jira search does not show ${missing.length} demo work item(s) yet (${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''}). ` +
+          'Jira may still be indexing them: wait a minute and run the setup again (it only adds what is missing). ' +
+          'If this persists, run the "items" step again first.'
+      );
+    }
+    await sleep(SEARCH_PAUSE_MS);
+  }
+}
+
 // ---------------------------------------------------------------- step 1
 
 async function stepSchema({ projectKey }) {
@@ -146,7 +179,7 @@ async function stepItems({ projectKey }) {
 
 async function stepLinks({ projectKey }) {
   const project = await getProject(projectKey);
-  const issues = await searchProject(project.key, ['summary', 'labels', 'issuelinks']);
+  const issues = await searchDemoItems(project.key, ['summary', 'labels', 'issuelinks']);
   const keys = jiraKeysByDemoKey(issues);
   const todo = planLinks(EDGES, keys, existingLinkSet(issues, EDGE_KIND_BY_LINK_TYPE));
   if (!todo.length) return { summary: 'All links exist', log: [] };
@@ -206,7 +239,7 @@ async function ensureDesignSpace(project) {
 async function stepDocs({ projectKey, siteUrl }) {
   const site = siteOrigin(siteUrl);
   const project = await getProject(projectKey);
-  const keys = jiraKeysByDemoKey(await searchProject(project.key, ['summary', 'labels']));
+  const keys = jiraKeysByDemoKey(await searchDemoItems(project.key, ['summary', 'labels']));
   const space = await ensureDesignSpace(project);
   const titleOf = new Map(NODES.map((n) => [n.key, n.title]));
   const log = [];
