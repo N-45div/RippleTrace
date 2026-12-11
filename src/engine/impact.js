@@ -120,6 +120,9 @@ function summarizeNode(node) {
     title: node.title ?? '',
     url: node.url ?? null,
     owner: node.owner ?? null,
+    // Where the node came from when it is not Jira itself, e.g. 'teamwork-graph'
+    // for pull requests. Kept out of the fingerprint on purpose.
+    ...(node.source ? { source: node.source } : {}),
   };
 }
 

@@ -80,7 +80,13 @@ function forDisplay(item) {
     owner: item.owner,
     action: item.action,
     actionLabel: item.actionLabel,
+    // Short verb for plan task titles ("Re-verify", "Re-review"); null for
+    // the changed items themselves, which need no task.
+    taskVerb: item.taskVerb,
     reference: item.reference,
+    // 'teamwork-graph' for pull requests found through Teamwork Graph. The
+    // workflow gate cannot query the graph, so it needs to tell them apart.
+    source: item.source ?? 'jira',
     conditional: item.conditional,
     via: item.via,
     depth: item.depth,
