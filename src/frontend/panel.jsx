@@ -38,6 +38,28 @@ import { ImpactSummary, ImpactTable, NotAnalysable, provenance } from './impact.
  * Approval state: approve the plan (with confirmation), show an approved
  * plan, or warn that the impact drifted since it was approved.
  */
+/**
+ * Whether the change may be closed, as the workflow gate will decide it.
+ * Shown under an approved plan so nobody is surprised by a blocked transition.
+ */
+function ClosureStatus({ gate }) {
+  if (!gate) return null;
+  if (gate.ready) {
+    return (
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Lozenge appearance="success">ready to close</Lozenge>
+        <Text>{`All ${gate.tasks} re-verification tasks are done, so the workflow gate will let this change close.`}</Text>
+      </Inline>
+    );
+  }
+  return (
+    <Inline space="space.100" alignBlock="center" shouldWrap>
+      <Lozenge appearance="moved">closing blocked</Lozenge>
+      <Text>{gate.reasons.join(' ')}</Text>
+    </Inline>
+  );
+}
+
 function PlanSection({ result, onApproved }) {
   const [confirming, setConfirming] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -85,6 +107,7 @@ function PlanSection({ result, onApproved }) {
           {plan.recordError && <Text>{`The Confluence record could not be written: ${plan.recordError}`}</Text>}
         </SectionMessage>
       )}
+      {plan && <ClosureStatus gate={result.gate} />}
       {plan && !planMatches && (
         <SectionMessage appearance="warning" title="Impact changed since the plan was approved">
           <Text>

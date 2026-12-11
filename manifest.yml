@@ -73,7 +73,18 @@ modules:
           type: string
           required: false
           description: Key of the Jira space to scan, e.g. AUR. Leave empty to use the space being viewed.
+  # Workflow gate. A Jira admin adds this validator to the transition that
+  # closes a change request (e.g. "Done"). Jira then blocks closing until the
+  # re-verification plan is approved, still covers the impact, and every plan
+  # task is done. Other work types always pass.
+  jira:workflowValidator:
+    - key: closure-gate
+      name: Ripple Trace re-verification gate
+      description: Blocks closing a change request until its re-verification plan is approved, covers every affected item, and all its tasks are done.
+      function: validateChangeClosure
   function:
+    - key: validateChangeClosure
+      handler: index.validateChangeClosure
     - key: resolver
       handler: index.handler
     - key: actionAnalyzeImpact

@@ -7,6 +7,8 @@ import { analyzeIssue } from './analysis/analyze.js';
 import { approvePlan } from './plan/approve.js';
 import { readPlan } from './plan/store.js';
 import { findProjectGaps, listAnalysableItems } from './analysis/gaps-live.js';
+import { closureFor } from './gate/check.js';
+import { NODE_TYPES as T } from './engine/model.js';
 
 const resolver = new Resolver();
 
@@ -46,7 +48,10 @@ resolver.define('analyzeIssue', async ({ payload, context }) => {
     // Attach the approved plan, if any, so the panel can show whether the
     // impact still matches what was approved (same fingerprint) or has drifted.
     const plan = analysis.supported ? await readPlan(key) : null;
-    return { ok: true, ...analysis, plan, planMatches: Boolean(plan && plan.fingerprint === analysis.fingerprint) };
+    // For an approved change request, preview the workflow gate: the same
+    // decision Jira's validator will make when someone tries to close it.
+    const gate = plan && analysis.root.type === T.CHANGE_REQUEST ? await closureFor(analysis, plan) : null;
+    return { ok: true, ...analysis, plan, gate, planMatches: Boolean(plan && plan.fingerprint === analysis.fingerprint) };
   } catch (error) {
     console.error('analyzeIssue failed', error);
     return { ok: false, error: String(error?.message ?? error) };
@@ -94,3 +99,7 @@ export const handler = resolver.getDefinitions();
 
 // Rovo agent actions (see manifest.yml rovo:agent and action modules).
 export { analyzeImpactAction, explainItemAction, findGapsAction } from './rovo/actions.js';
+
+// Jira workflow validator: blocks closing a change request until its
+// re-verification is approved and done (see manifest jira:workflowValidator).
+export { validateChangeClosure } from './gate/check.js';
