@@ -12,7 +12,7 @@ import { route } from '@forge/api';
 import { jira, confluence, mapLimit } from '../platform/rest.js';
 import { siteOrigin } from '../platform/site.js';
 import { analyzeIssue } from '../analysis/analyze.js';
-import { designSpaceKey } from '../jira/schema.js';
+import { designSpaceKey, ISSUE_TYPES } from '../jira/schema.js';
 import { readPlan, writePlan } from './store.js';
 import { PLAN_LABEL, taskItems, taskSummary, taskDescription, recordTitle, recordBody } from './record.js';
 
@@ -55,13 +55,18 @@ async function createTasks(parentKey, items, analysis) {
       throw new Error(`Could not create ${res.errors.length} plan task(s): ${why.join('; ') || 'unknown error'}`);
     }
     // With no errors, the answer lists the new items in request order.
-    res.issues.forEach((issue, index) => created.push({ key: issue.key, itemKey: chunk[index].key, action: chunk[index].action }));
+    res.issues.forEach((issue, index) =>
+      created.push({ key: issue.key, itemKey: chunk[index].key, action: chunk[index].action, itemType: chunk[index].type })
+    );
   }
 
   // Link each task to the work item it is about, so the trace is clickable
   // both ways. Best effort: a failed link does not undo the plan.
+  // Only real work items get a link. Choosing by type, not by key shape,
+  // matters: a demo pull request "PR-182" looks like a Jira key, and on a site
+  // with a project called PR the task would be linked to the wrong item.
   await mapLimit(
-    created.filter((t) => ISSUE_KEY.test(t.itemKey)),
+    created.filter((t) => ISSUE_TYPES[t.itemType] && ISSUE_KEY.test(t.itemKey)),
     CONCURRENCY,
     (task) =>
       jira('Link plan task', route`/rest/api/3/issueLink`, {
