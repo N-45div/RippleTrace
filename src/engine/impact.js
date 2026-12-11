@@ -72,7 +72,7 @@ export async function computeImpact(rootKey, provider, options = {}) {
           via: childVia,
           depth,
           path,
-          why: rule.why.replaceAll('{at}', at.key).replaceAll('{to}', to.key),
+          why: rule.why.replaceAll('{at}', labelOf(at)).replaceAll('{to}', labelOf(to)),
         });
         keepStronger(best, candidate);
 
@@ -95,6 +95,17 @@ export async function computeImpact(rootKey, provider, options = {}) {
     summary: summarize(impacted),
     fingerprint: fingerprint(root.key, items),
   };
+}
+
+// How a node is named in the human-readable "why" texts. Work items go by
+// their Jira key. Design pages go by their title, because their key
+// (page:5865473) means nothing to a reader; so do pull requests found through
+// Teamwork Graph (key pr:<ari>). Only `why` uses this, and `why` is not part
+// of the fingerprint, so wording changes never look like drift.
+function labelOf(node) {
+  if (node.type === NODE_TYPES.DESIGN_PAGE) return node.title ? `page "${node.title}"` : 'a design page';
+  if (node.type === NODE_TYPES.PULL_REQUEST && node.key.startsWith('pr:')) return node.title || 'a pull request';
+  return node.key;
 }
 
 function makeItem(node, { action, conditional, via, depth, path, why }) {

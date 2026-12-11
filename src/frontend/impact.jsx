@@ -3,6 +3,7 @@
 // both show a ripple the same way.
 import React from 'react';
 import { DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Strong, Text, Tooltip, User } from '@forge/react';
+import { NODE_TYPES } from '../engine/model.js';
 
 // Lozenge colour per action, strongest first (see engine/model.js ACTIONS).
 export const ACTION_STYLE = {
@@ -107,7 +108,10 @@ export function ImpactSummary({ result }) {
           {summary.total === 0 ? 'No ripple found' : `Ripples to ${summary.total} item${summary.total === 1 ? '' : 's'}`}
         </Heading>
         <Text>
-          Changing <Strong>{changedKeys || result.root.key}</Strong>: {summary.definite} definitely affected
+          {/* For a change request, name it as well as what it changes: on CR-1 the
+              sentence used to start with "Changing AUR-6", which read oddly. */}
+          {result.root.type === NODE_TYPES.CHANGE_REQUEST && changedKeys ? `${result.root.key} changes ` : 'Changing '}
+          <Strong>{changedKeys || result.root.key}</Strong>: {summary.definite} definitely affected
           {summary.conditional ? `, ${summary.conditional} more if a reviewed item turns out to change` : ''}.
         </Text>
         <ActionCounts summary={summary} items={impacted} />

@@ -4,6 +4,8 @@
 // compact, carry only facts the engine decided, and state their own limits
 // (read-only, no compliance claims). Pure functions: unit tested.
 
+import { NODE_TYPES } from '../engine/model.js';
+
 // Rovo item references look like Jira keys (AUR-5) or demo keys (SRS-1, SDD-4.2).
 // Strict, so a hallucinated input can never inject text into JQL.
 const ITEM_REF = /^[A-Z][A-Z0-9]*-[0-9]+(?:\.[0-9]+)?$/;
@@ -28,9 +30,14 @@ const NOTE =
   'Read-only analysis by Ripple Trace. It supports evidence for IEC 62304 change control; it does not establish compliance. ' +
   'A person approves the re-verification plan in the Ripple Trace panel on the change.';
 
+// Design pages and pull requests are not Jira work items: their internal keys
+// (page:5865473, pr:...) only confused the agent's answers, and demo PR titles
+// already start with their number. For them the title is the reference.
+const NOT_WORK_ITEMS = new Set([NODE_TYPES.DESIGN_PAGE, NODE_TYPES.PULL_REQUEST]);
+
 function itemLine(item) {
   return {
-    item: item.key,
+    item: NOT_WORK_ITEMS.has(item.type) ? undefined : item.key,
     title: item.title,
     type: item.typeLabel,
     action: item.actionLabel,

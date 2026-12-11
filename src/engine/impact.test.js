@@ -134,3 +134,15 @@ test('owners are counted per impacted item', async () => {
 test('unknown root is an error', async () => {
   await assert.rejects(() => computeImpact('NOPE-1', demo()), /Unknown item/);
 });
+
+// Live run, Dec 11: the panel and Rovo showed "page:5865473 documents AUR-6".
+// Why-texts now name pages by title; keys stay in the path and fingerprint.
+test('why-texts name design pages by title, not by internal key', async () => {
+  const result = await computeImpact('CR-1', demo());
+  const pages = result.impacted.filter((i) => i.type === 'designPage');
+  assert.ok(pages.length > 0);
+  for (const page of pages) {
+    assert.ok(page.why.startsWith(`page "${page.title}"`), page.why);
+    assert.equal(page.path.at(-1).to, page.key);
+  }
+});
