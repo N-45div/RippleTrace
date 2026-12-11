@@ -105,13 +105,13 @@ export function issueFieldsFor(node, projectId, issueTypeIds) {
  * Existing links as a Set of "kind|fromJiraKey|toJiraKey", in canonical
  * direction. Reads the `issuelinks` field of each issue: an entry with
  * `outwardIssue` means "this issue <outward phrase> that issue".
- * `kindByLinkTypeName` maps Jira link type names to edge kinds.
+ * `edgeKindOf(name)` answers the edge kind for a Jira link type name, or null.
  */
-export function existingLinkSet(issues, kindByLinkTypeName) {
+export function existingLinkSet(issues, edgeKindOf) {
   const set = new Set();
   for (const issue of issues) {
     for (const link of issue.fields?.issuelinks ?? []) {
-      const kind = kindByLinkTypeName[link.type?.name];
+      const kind = edgeKindOf(link.type?.name);
       if (!kind) continue;
       if (link.outwardIssue) set.add(`${kind}|${issue.key}|${link.outwardIssue.key}`);
       if (link.inwardIssue) set.add(`${kind}|${link.inwardIssue.key}|${issue.key}`);

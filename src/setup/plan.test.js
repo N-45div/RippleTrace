@@ -11,7 +11,7 @@ import {
   planLinks,
   designPageBody,
 } from './plan.js';
-import { DEMO_LABEL, EDGE_KIND_BY_LINK_TYPE } from '../jira/schema.js';
+import { DEMO_LABEL, edgeKindOfLinkType } from '../jira/schema.js';
 import { NODES, EDGES } from '../demo/insulin-pump.js';
 
 test('demoKeyOf reads the demo prefix only', () => {
@@ -79,7 +79,7 @@ test('existing links are read in canonical direction from either side', () => {
     { key: 'AUR-5', fields: { issuelinks: [{ type: { name: 'Verifies' }, inwardIssue: { key: 'AUR-10' } }] } },
     { key: 'AUR-6', fields: { issuelinks: [{ type: { name: 'Blocks' }, outwardIssue: { key: 'AUR-7' } }] } },
   ];
-  const set = existingLinkSet(issues, EDGE_KIND_BY_LINK_TYPE);
+  const set = existingLinkSet(issues, edgeKindOfLinkType);
   assert.deepEqual([...set], ['verifies|AUR-10|AUR-5']);
 });
 

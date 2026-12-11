@@ -109,7 +109,7 @@ export const QUERIES = Object.freeze({
   }`,
   assignedWork: `query OP($userId: ID!, $first: Int, $after: String) {
     atlassianUserAssignedJiraWorkItems(userId: $userId, first: $first, after: $after) {
-      edges { node { __typename ... on JiraWorkItem { id title } } }
+      edges { node { __typename ... on JiraWorkItem { id } } }
       pageInfo { hasNextPage endCursor }
     }
   }`,

@@ -18,7 +18,7 @@ import {
   ISSUE_TYPES,
   LINK_TYPES,
   REMOTE_LINK_KINDS,
-  EDGE_KIND_BY_LINK_TYPE,
+  edgeKindOfLinkType,
   designSpaceKey,
 } from '../jira/schema.js';
 import {
@@ -181,8 +181,11 @@ async function stepLinks({ projectKey }) {
   const project = await getProject(projectKey);
   const issues = await searchDemoItems(project.key, ['summary', 'labels', 'issuelinks']);
   const keys = jiraKeysByDemoKey(issues);
-  const todo = planLinks(EDGES, keys, existingLinkSet(issues, EDGE_KIND_BY_LINK_TYPE));
-  if (!todo.length) return { summary: 'All links exist', log: [] };
+  const todo = planLinks(EDGES, keys, existingLinkSet(issues, edgeKindOfLinkType));
+  // The demo change request's real Jira key (e.g. AUR-2), so the setup page
+  // can send people straight to it instead of making them search for "CR-1".
+  const changeRequestKey = keys.get('CR-1') ?? null;
+  if (!todo.length) return { summary: 'All links exist', log: [], changeRequestKey };
 
   // The create-link API names its two ends "inwardIssue" and "outwardIssue",
   // and which one reads the outward phrase is easy to get backwards. So we
@@ -211,7 +214,7 @@ async function stepLinks({ projectKey }) {
   }
 
   await mapLimit(rest, CONCURRENCY, create);
-  return { summary: `Created ${todo.length} links`, log: [`Link orientation: ${flipped ? 'flipped' : 'as sent'}`] };
+  return { summary: `Created ${todo.length} links`, log: [`Link orientation: ${flipped ? 'flipped' : 'as sent'}`], changeRequestKey };
 }
 
 // ---------------------------------------------------------------- step 4

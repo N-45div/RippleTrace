@@ -15,7 +15,7 @@
 // The actual HTTP calls are injected (`fetchIssues`, `fetchRemoteLinks`), which
 // keeps this file free of Forge APIs and lets the tests run it against a fake.
 import { NODE_TYPES as T, EDGE_KINDS as E } from '../engine/model.js';
-import { NODE_TYPE_BY_ISSUE_TYPE, EDGE_KIND_BY_LINK_TYPE, REMOTE_LINK_KINDS } from './schema.js';
+import { nodeTypeOfIssueType, edgeKindOfLinkType, REMOTE_LINK_KINDS } from './schema.js';
 
 // Fields the provider needs on every work item.
 export const ISSUE_FIELDS = Object.freeze(['summary', 'issuetype', 'assignee', 'status', 'issuelinks']);
@@ -88,7 +88,7 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
     const f = issue.fields ?? {};
     const node = {
       key: issue.key,
-      type: NODE_TYPE_BY_ISSUE_TYPE[f.issuetype?.name] ?? null,
+      type: nodeTypeOfIssueType(f.issuetype?.name),
       title: f.summary ?? '',
       url: siteUrl ? `${siteUrl}/browse/${issue.key}` : null,
       owner: f.assignee ? { accountId: f.assignee.accountId, displayName: f.assignee.displayName } : null,
@@ -98,7 +98,7 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
     // this item is the canonical "from" side; inwardIssue is the reverse.
     const edges = [];
     for (const link of f.issuelinks ?? []) {
-      const kind = EDGE_KIND_BY_LINK_TYPE[link.type?.name];
+      const kind = edgeKindOfLinkType(link.type?.name);
       if (!kind) continue;
       if (link.outwardIssue?.key) edges.push({ kind, dir: 'out', key: link.outwardIssue.key });
       if (link.inwardIssue?.key) edges.push({ kind, dir: 'in', key: link.inwardIssue.key });

@@ -54,13 +54,22 @@ export const REMOTE_LINK_KINDS = Object.freeze({
   [E.CODES]: { relationship: 'is implemented in code by', globalIdPrefix: 'rippletrace:pr:' },
 });
 
-/** Reverse lookups: Jira name -> engine id. */
-export const NODE_TYPE_BY_ISSUE_TYPE = Object.freeze(
-  Object.fromEntries(Object.entries(ISSUE_TYPES).map(([type, t]) => [t.name, type]))
-);
-export const EDGE_KIND_BY_LINK_TYPE = Object.freeze(
-  Object.fromEntries(Object.entries(LINK_TYPES).map(([kind, t]) => [t.name, kind]))
-);
+// Reverse lookups: Jira name -> engine id.
+//
+// Names are compared case-insensitively, like Jira itself does. The setup
+// reuses a site's existing type when only the case differs (many sites
+// already have a "Change request" work type), so an exact-match lookup made
+// every change request on such a site look untraceable in the first live run.
+const lowerCaseIndex = (defs) =>
+  new Map(Object.entries(defs).map(([id, def]) => [def.name.toLowerCase(), id]));
+const NODE_TYPE_BY_NAME = lowerCaseIndex(ISSUE_TYPES);
+const EDGE_KIND_BY_NAME = lowerCaseIndex(LINK_TYPES);
+
+/** Engine node type for a Jira work type name, or null if it is not one of ours. */
+export const nodeTypeOfIssueType = (name) => NODE_TYPE_BY_NAME.get(String(name ?? '').toLowerCase()) ?? null;
+
+/** Engine edge kind for a Jira link type name, or null if it is not one of ours. */
+export const edgeKindOfLinkType = (name) => EDGE_KIND_BY_NAME.get(String(name ?? '').toLowerCase()) ?? null;
 
 /** Confluence space key for a project's design documents, e.g. AUR -> AURDESIGN. */
 export const designSpaceKey = (projectKey) => `${projectKey}DESIGN`;

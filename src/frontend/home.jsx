@@ -222,6 +222,8 @@ function SetupView({ projectKey, onFinished }) {
   const [running, setRunning] = useState(false);
   // 'ok' once every step finished, so we can say what to look at next.
   const [outcome, setOutcome] = useState(null);
+  // Jira key of the demo change request (CR-1), reported by the links step.
+  const [changeRequestKey, setChangeRequestKey] = useState(null);
 
   const update = (id, patch) => setProgress((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
 
@@ -236,6 +238,7 @@ function SetupView({ projectKey, onFinished }) {
       try {
         const answer = await call('setupStep', { step: step.id, projectKey });
         update(step.id, { status: 'done', result: answer.summary });
+        if (answer.changeRequestKey) setChangeRequestKey(answer.changeRequestKey);
       } catch (e) {
         update(step.id, { status: 'failed', result: String(e?.message ?? e) });
         failed = true;
@@ -282,8 +285,9 @@ function SetupView({ projectKey, onFinished }) {
       {outcome === 'ok' && (
         <SectionMessage appearance="success" title="Demo data is ready">
           <Text>
-            Open the Traceability gaps tab to see the deliberate gaps, or open the change request whose summary starts
-            with CR-1 to see its ripple in the Ripple Trace panel.
+            {`Open the Traceability gaps tab to see the deliberate gaps, or open the demo change request ${
+              changeRequestKey ? `${changeRequestKey} (CR-1)` : 'CR-1'
+            } and its Ripple Trace panel to see the ripple.`}
           </Text>
         </SectionMessage>
       )}
