@@ -1,10 +1,27 @@
 // Small helpers for calling Jira and Confluence REST APIs from resolvers.
 //
-// Every call runs `asUser()`: the product checks the current user's own
+// Calls run `asUser()` by default: the product checks the current user's own
 // permissions, so the app can never do more than the person clicking could do
 // by hand. Paths must be built with the `route` tagged template from
 // @forge/api, which escapes interpolated values safely.
+//
+// The one exception is code wrapped in `runAsApp()` (the workflow gate):
+// Jira calls a workflow validator without a user session, so there the same
+// helpers call `asApp()` instead. That code must only read, and must not show
+// the user anything they could not already see.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import api from '@forge/api';
+
+// Remembers, per async call chain, that we are inside runAsApp(). Using
+// AsyncLocalStorage means the analysis code needs no extra parameter: every
+// call it makes, however deep, picks up the right identity.
+const appContext = new AsyncLocalStorage();
+
+/** Run `fn` with every jira()/confluence() call inside it made as the app. */
+export const runAsApp = (fn) => appContext.run(true, fn);
+
+/** True inside runAsApp(). */
+export const isRunningAsApp = () => appContext.getStore() === true;
 
 /** Thrown for any non-2xx answer. `what` says which operation failed. */
 export class ApiError extends Error {
@@ -34,8 +51,8 @@ async function send(product, what, path, { method = 'GET', body } = {}) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(body);
   }
-  const user = api.asUser();
-  const res = product === 'jira' ? await user.requestJira(path, options) : await user.requestConfluence(path, options);
+  const caller = isRunningAsApp() ? api.asApp() : api.asUser();
+  const res = product === 'jira' ? await caller.requestJira(path, options) : await caller.requestConfluence(path, options);
 
   // Some endpoints answer 201/204 with an empty body.
   const text = await res.text();
