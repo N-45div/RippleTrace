@@ -4,3 +4,7 @@ defaultTargets = ["RippleTrace"]
 
 [[lean_lib]]
 name = "RippleTrace"
+
+[[lean_exe]]
+name = "vectors"
+root = "Vectors"
