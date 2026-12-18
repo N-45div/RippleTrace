@@ -95,6 +95,17 @@ def readPlan (size : Nat) (j : Json) : Except String (Option Plan × Array (Opti
     statuses := statuses.push (← readStatus status)
   return (some tasks.reverse, statuses)
 
+-- Check malformed inputs at build time without printing anything on success.
+private def rejected {α : Type} : Except String α → Bool
+  | .error _ => true
+  | .ok _ => false
+
+#guard rejected (readNode (Json.mkObj [("key", .str "N-0"), ("type", .str "unknown")]))
+#guard rejected (readEdge 2 (.arr #[toJson 0, .str "unknown", toJson 1]))
+#guard rejected (readIndex 2 (toJson 2))
+#guard rejected (readEdge 2 (.arr #[toJson 0, .str "implements", toJson 2]))
+#guard rejected (readPlan 2 (.arr #[.arr #[toJson 2, .str "done"]]))
+
 def gateAnswer (nodes : Array Node) (analysis : List Item) (j : Json) : Except String Json := do
   let id ← j.getObjValAs? String "id"
   let (plan, statuses) ← readPlan nodes.size (← j.getObjVal? "plan")
