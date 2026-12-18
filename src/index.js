@@ -49,7 +49,8 @@ resolver.define('approvePlan', async ({ payload, context }) => {
     );
     return panelResult(result, context.accountId);
   } catch (error) {
-    console.error('approvePlan failed', { issueKey: context.extension?.issue?.key });
+    // Keep request payloads, user identity and the error stack out of Forge logs.
+    console.error({ issueKey: context.extension?.issue?.key, message: error.message });
     return { ok: false, error: String(error?.message ?? error) };
   }
 });
