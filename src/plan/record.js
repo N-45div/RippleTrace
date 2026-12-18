@@ -70,9 +70,11 @@ const REVIEW_TEXT = {
 };
 
 /**
- * Confluence storage-format body of the audit record.
+ * Build Confluence storage markup for a snapshot of the approved scope.
+ * Escape text from Jira and Graph before embedding it. Match sub-tasks by
+ * target key because recovered tasks can appear in a different order.
  * @param {object} analysis   From analyzeIssue (supported).
- * @param {object} approval   { accountId, approvedAt, tasks: [{ key, itemKey }] }
+ * @param {object} approval   Saved reviewer details, timestamp, tasks and optional superseded fingerprint.
  * @param {string} siteUrl    Site origin.
  */
 export function recordBody(analysis, approval, siteUrl) {

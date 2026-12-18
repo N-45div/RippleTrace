@@ -195,8 +195,10 @@ export function summarize(impacted, changed) {
   };
 }
 
-// A short, stable hash of everything the analysis decided. Re-running the
-// analysis on an unchanged graph must reproduce it; an auditor can check that.
+/** Hash the decisions and typed paths in a stable order. Exclude summary
+ * flags, titles, ownership and other display details so refreshing those
+ * fields does not invalidate an approval on an unchanged graph.
+ */
 function fingerprint(rootKey, items) {
   const canonical = [...items]
     .sort((a, b) => naturalCompare(a.key, b.key))

@@ -17,8 +17,10 @@ import {
 
 const CONCURRENCY = 5;
 
-// An optional record failure should never prevent Jira approval. Resolve the
-// destination while the analysis is running, including for the modal preview.
+/** Look up the design space or a writable fallback as the current user.
+ * The modal previews this choice and approval repeats the lookup. Return
+ * any error as data so a Confluence outage cannot prevent Jira approval.
+ */
 export async function recordDestination(projectKey) {
   try {
     return await chooseSpace(designSpaceKey(projectKey), projectKey, {
@@ -35,6 +37,12 @@ export async function recordDestination(projectKey) {
   }
 }
 
+/** Publish only in the space the reviewer confirmed. A retry can arrive
+ * after Confluence created the page but before Jira saved its URL, so look
+ * up the original title in that space before creating anything. The caller
+ * stores a failure in plan.recordError and leaves the approved tasks intact.
+ * On success return the page reference and space key for the panel's link.
+ */
 async function writeRecord(analysis, plan, site, destination, confirmedSpace) {
   if (destination.error) throw new Error(destination.error);
   if (destination.key !== confirmedSpace) {
@@ -87,6 +95,10 @@ async function recoverChildren(parentKey, plan) {
   return children;
 }
 
+/** Attach the target to each child in its create request. If Jira creates
+ * only part of a batch, save the successful keys on the parent alongside
+ * any recovered keys. A retry then needs no guess about which items failed.
+ */
 async function createTasks(parentKey, project, todo, analysis, recovered) {
   if (!todo.length) return [];
   const type = project.issueTypes?.find((t) => t.subtask);
@@ -114,6 +126,9 @@ async function createTasks(parentKey, project, todo, analysis, recovered) {
   }));
 }
 
+/** Run one optional Jira edit as the approver. Let the caller collect
+ * failures by kind so one denied assignment cannot cancel other edits.
+ */
 async function applyJob(job) {
   if (job.kind === 'assign') {
     return jira('Assign plan task', route`/rest/api/3/issue/${job.key}/assignee`, {
@@ -133,8 +148,13 @@ async function applyJob(job) {
   });
 }
 
+/** Assign and link only new or recovered tasks. Limit parallel requests
+ * across all edit types and keep warning samples small because Jira stores
+ * them with the plan in a size-limited issue property.
+ */
 async function finishTasks(analysis, fresh) {
-  // Demo PRs like PR-182 look like issue keys. Only link actual Jira types.
+  // Only link actual Jira types. A demo pull request called PR-182 could
+  // otherwise get linked to an unrelated issue in a Jira project named PR.
   const jobs = followUps(analysis, fresh, (item) => Boolean(ISSUE_TYPES[item.type]));
   const failed = await mapLimit(jobs, CONCURRENCY, (job) => applyJob(job).then(() => null, () => job));
   const warnings = [];
@@ -150,11 +170,20 @@ async function finishTasks(analysis, fresh) {
   return warnings;
 }
 
-/** Log only phase names, issue keys, counts and elapsed milliseconds. */
+/** Recompute the impact as the signed-in reviewer and check the fingerprint
+ * they saw. Reuse saved and recovered tasks before creating missing ones.
+ * Save approval in Jira before assigning tasks or writing the Confluence
+ * record. A retry with the same fingerprint can finish a missing record
+ * without changing the original reviewer or scheduling duplicate work.
+ * Return the checked analysis, plan, destination and fresh statuses for the
+ * panel. The created flag is false when both plan and record already exist.
+ */
 export async function approvePlan(issueKey, siteUrl, accountId, cloudId, confirmedSpace, reviewedFingerprint) {
   const site = siteOrigin(siteUrl);
   const projectKey = issueKey.split('-')[0];
   const start = Date.now();
+  // The resolver has 25 seconds. Time each phase even on failure, keeping
+  // the timing logs limited to phase names, keys, counts and milliseconds.
   const timed = async (phase, work, count = 0) => {
     const began = Date.now();
     try {

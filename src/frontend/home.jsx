@@ -50,8 +50,9 @@ const Problem = ({ title, error }) => (
 
 // ------------------------------------------------------ change requests
 
-// The installed UI Kit exposes BarChart and ProgressBar. Pair them with
-// native text figures so the exact values are available without hovering.
+/** Show the exact count beside UI Kit's charts so readers can get the
+ * figures without hovering over individual bars.
+ */
 function Metric({ label, value, background = 'color.background.neutral' }) {
   return (
     <Box padding="space.200" backgroundColor={background}>
@@ -73,6 +74,9 @@ const CHANGE_HEAD = {
   ],
 };
 
+/** DynamicTable expects cells in header order. Keep workflow status,
+ * approval and task progress separate because each can change on its own.
+ */
 function changeRow(row) {
   return {
     key: row.key,
@@ -105,6 +109,9 @@ function changeRow(row) {
   };
 }
 
+/** Refresh the figures, chart and table together. They share one resolver
+ * response, including its limit on how many requests were checked.
+ */
 function ChangesView({ projectKey }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -185,6 +192,10 @@ function Coverage({ label, value }) {
   );
 }
 
+/** Show missing links separately from tests waiting for fresh evidence.
+ * Completing a re-verification task can remove a suspect test on the next
+ * scan without changing any link or the coverage figures.
+ */
 function GapsView({ projectKey }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -269,6 +280,10 @@ function GapsView({ projectKey }) {
 
 // ---------------------------------------------------------------- what-if
 
+/** The picker can analyse another item without opening its Jira panel.
+ * Share the panel's read-only components and leave approval on the issue
+ * so the resolver can verify the issue key supplied by Jira.
+ */
 function WhatIfView({ projectKey }) {
   const [items, setItems] = useState(null);
   const [chosen, setChosen] = useState(null);
@@ -350,6 +365,10 @@ const STEP_HEAD = {
   ],
 };
 
+/** Run the four setup steps in order, each in its own Forge invocation.
+ * This gives each step a separate time budget. Keep the failed step visible
+ * so an administrator knows which permission or project setting to check.
+ */
 function SetupView({ projectKey, onFinished }) {
   // Per-step state: { status, result }.
   const [progress, setProgress] = useState({});
@@ -432,6 +451,9 @@ function SetupView({ projectKey, onFinished }) {
 
 // ---------------------------------------------------------------- page
 
+/** Keep the space picker above the tabs. A new project or setup run changes
+ * each tab's React key so local results cannot carry over to the next scan.
+ */
 function App() {
   const [projects, setProjects] = useState(null);
   const [project, setProject] = useState(null);

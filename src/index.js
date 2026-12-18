@@ -12,12 +12,18 @@ import { withPlan } from './analysis/plan-view.js';
 
 const resolver = new Resolver();
 
+/** The panel and what-if picker share this read path. Unsupported issue
+ * types need only an explanation, so skip plan and task reads for them.
+ */
 async function analysisWithPlan(key, siteUrl, cloudId) {
   const analysis = await analyzeIssue(key, siteUrl, cloudId);
   if (!analysis.supported) return analysis;
   return withPlan(analysis, await readPlan(key));
 }
 
+/** Compare the current reviewer for the confirmation dialog and preserve
+ * the approval-time result separately for people inspecting a saved plan.
+ */
 function panelResult(result, accountId) {
   const review = reviewerDecision(accountId, result.root.reporterAccountId);
   return { ok: true, ...result, reviewer: reviewerStatus(review), approvedReviewer: reviewerStatus(result.plan ?? {}) };
@@ -55,7 +61,9 @@ resolver.define('approvePlan', async ({ payload, context }) => {
   }
 });
 
-// Ripple Trace page: wrap a call so failures come back as { ok: false, error }.
+/** Give the global page a consistent success or error object across the
+ * Forge bridge, which serializes the resolver result as JSON.
+ */
 const answer = (name, fn) =>
   resolver.define(name, async (request) => {
     try {

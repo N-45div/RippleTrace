@@ -35,8 +35,9 @@ import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, NotAnalysable
 import { countLabel, provenance } from '../engine/display.js';
 
 /**
- * Whether the change may be closed, as the workflow gate will decide it.
- * Shown under an approved plan so nobody is surprised by a blocked transition.
+ * Preview closure with the tasks visible to the person using the panel.
+ * The workflow validator checks again at transition time. A failed status
+ * read leaves gate empty, with the reason shown by PlanProgress instead.
  */
 function ClosureStatus({ gate }) {
   if (!gate) return null;
@@ -56,6 +57,10 @@ function ClosureStatus({ gate }) {
   );
 }
 
+/** The modal compares the current user with the reporter. After approval
+ * show the stored comparison, even when a different user opens the panel.
+ * Neither a match nor an unknown identity disables the Approve button.
+ */
 function ReviewAdvice({ status }) {
   if (status === 'yes') return <Text>Independent reviewer · Yes, the approver differs from the reporter.</Text>;
   return (
@@ -68,6 +73,12 @@ function ReviewAdvice({ status }) {
   );
 }
 
+/** The issue panel is the one place a reviewer can approve work. Send the
+ * fingerprint and proposed space they saw so the resolver can check both
+ * again before writing. Jira approval can succeed even if Confluence fails.
+ * In that case, offer to retry just the record while the scope still matches.
+ * Pass the returned analysis to both tabs to avoid another round of reads.
+ */
 function PlanSection({ result, onApproved }) {
   const [confirming, setConfirming] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -176,6 +187,9 @@ function PlanSection({ result, onApproved }) {
   );
 }
 
+/** Load the current issue on mount and on Re-run. Forge supplies the issue
+ * key to the resolver, so the browser only has to provide the site URL.
+ */
 function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);

@@ -1,6 +1,7 @@
-// Select a space using the caller's own Confluence permissions. The preview
-// and the actual write use the same rule. A change of destination between
-// them must never publish a record to a space the reviewer did not see.
+/** Prefer the project's design space. If missing, check the current user's
+ * page creation permission before suggesting another space. The caller
+ * supplies the Confluence operations so these rules can be tested offline.
+ */
 export async function chooseSpace(designKey, projectKey, { findDesign, listSpaces, operations, mapLimit }) {
   const design = await findDesign(designKey);
   if (design) return { id: design.id, key: design.key, fallback: false };

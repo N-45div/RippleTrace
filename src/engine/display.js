@@ -1,7 +1,9 @@
 import { EDGE_LABELS, NODE_TYPES as T, NODE_TYPE_LABELS } from './model.js';
 
-// Only the renderer needs these labels. Keep the internal graph identifiers
-// in path and fingerprint so changing a page title never invalidates a plan.
+/** Use readable titles for pages and Graph pull requests in every view.
+ * Keep internal identifiers in the path and fingerprint so changing a
+ * title never invalidates an otherwise unchanged plan.
+ */
 export function labelOf(node) {
   if (node.type === T.DESIGN_PAGE) return node.title ? `page "${node.title}"` : 'a design page';
   if (node.type === T.PULL_REQUEST && node.key.startsWith('pr:')) return node.title || 'a pull request';

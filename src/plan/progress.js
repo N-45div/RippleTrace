@@ -9,8 +9,9 @@ export function taskStatus(issue) {
   return { done: status?.statusCategory?.key === 'done', status: status?.name ?? 'unknown' };
 }
 
-// Old plans only store item keys. When the page or PR has disappeared, the
-// Jira task is the best remaining human-readable reference to it.
+/** Old plans only store item keys. When the page or PR has disappeared,
+ * the Jira task is the best remaining human-readable reference to it.
+ */
 function previousLabel(task) {
   if (task.itemKey.startsWith('page:')) return `Design page (task ${task.key})`;
   if (task.itemKey.startsWith('pr:')) return `Pull request (task ${task.key})`;

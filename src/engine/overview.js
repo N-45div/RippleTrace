@@ -3,6 +3,7 @@
 import { PLAN_PROPERTY } from '../plan/record.js';
 import { reviewerStatus } from '../plan/reviewer.js';
 
+/** Jira search omits the property when no plan has been saved. */
 const planFor = (issue) => issue.properties?.[PLAN_PROPERTY];
 const STAGES = ['Awaiting plan', 'Tasks open', 'Tasks done', 'No tasks'];
 
@@ -12,6 +13,10 @@ export function overviewTaskKeys(issues) {
   return [...new Set(tasks.map((task) => task.key))];
 }
 
+/** Use the saved task list, including tasks retained from earlier approvals.
+ * A missing status leaves work outstanding. Only the issue analysis can
+ * determine whether this list still covers the current scope.
+ */
 function changeRow(issue, statuses, site) {
   const plan = planFor(issue);
   const tasks = plan?.tasks ?? [];
@@ -42,6 +47,9 @@ function changeRow(issue, statuses, site) {
   };
 }
 
+/** Derive both the chart and totals from the visible rows. Keep zero-count
+ * stages so the order of the bars is stable when the view is refreshed.
+ */
 export function changeOverview(issues, statuses, site) {
   const rows = issues.map((issue) => changeRow(issue, statuses, site));
   const approved = rows.filter((row) => row.approved).length;

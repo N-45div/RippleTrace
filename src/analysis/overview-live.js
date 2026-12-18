@@ -10,6 +10,9 @@ import { changeOverview, overviewTaskKeys } from '../engine/overview.js';
 // item to disclose when a large space has more results than this snapshot.
 const LIMIT = 100;
 
+/** Read plans and statuses for the requests this user can see. Pass a
+ * single status map to the overview so the chart agrees with the rows.
+ */
 export async function changeRequests(projectKey, siteUrl) {
   const site = siteOrigin(siteUrl);
   const issues = await searchIssues(

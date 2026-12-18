@@ -45,7 +45,10 @@ export async function readTaskStatuses(taskKeys) {
   return statuses;
 }
 
-/** The gate decision for an analysed change (see decide.js). */
+/** Use the panel's status snapshot if it already read the tasks. The
+ * validator and Rovo call this directly and need their own status read.
+ * All three use the same decision rules in decide.js.
+ */
 export async function closureFor(analysis, plan, taskStatuses) {
   const statuses = taskStatuses ?? await readTaskStatuses((plan?.tasks ?? []).map((t) => t.key));
   return closureDecision(analysis, plan, statuses);

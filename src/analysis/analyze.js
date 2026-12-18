@@ -74,6 +74,8 @@ async function pageOwners(cloudId, pageId, twgStats) {
  */
 async function enrichContext(result, provider, cloudId, stats) {
   const memberships = new Map();
+  // Cache the whole response, including incomplete reads. A page owner who
+  // also owns a Jira item should be counted once and queried only once.
   const readTeams = (owners) => mapLimit(
     owners.filter((owner) => owner.accountId && !memberships.has(owner.accountId)), 4,
     async ({ accountId }) => {
@@ -81,6 +83,8 @@ async function enrichContext(result, provider, cloudId, stats) {
       memberships.set(accountId, track(stats, response));
     }
   );
+  // Graph takes the numeric Jira issue ID inside an ARI. A missing ID means
+  // we could not run the query, so it must never count as an empty result.
   const readDeployments = async (key) => {
     const id = provider.issueId(key);
     if (!id) return { key, result: { ok: false, nodes: [] } };

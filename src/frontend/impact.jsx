@@ -104,6 +104,7 @@ function TaskLink({ task, result }) {
 }
 
 /** Keep ownership beside the item and the action beside its explanation.
+ * UI Kit renders the cells in array order, matching IMPACT_HEAD above.
  * Conditional items carry their dependency in the reason and normally have
  * no new task, but may still have one retained from an earlier approval.
  */
@@ -189,7 +190,10 @@ export function ImpactSummary({ result }) {
   );
 }
 
-/** Keep tasks from earlier approvals visible even when their item disappeared. */
+/** Show drift and progress independently. A path change can invalidate
+ * the fingerprint without adding or removing an item, and older tasks
+ * still count toward completion even if their targets left the table.
+ */
 export function PlanProgress({ result }) {
   const { plan, planMatches, progress, drift } = result;
   if (!plan) return null;
@@ -228,6 +232,8 @@ export function PlanProgress({ result }) {
 
 /** Match plan tasks by target key. The analysis order can change between
  * approval and display, so positions in the two arrays are unrelated.
+ * Fixed sizing lets the percentage widths reserve space for the reason
+ * even when a Jira summary or Confluence page title is unusually long.
  */
 export function ImpactTable({ result }) {
   const tasks = new Map((result.plan?.tasks ?? []).map((task) => [task.itemKey, task]));

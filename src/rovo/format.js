@@ -36,6 +36,10 @@ const NOTE =
 // already start with their number. For them the title is the reference.
 const NOT_WORK_ITEMS = new Set([NODE_TYPES.DESIGN_PAGE, NODE_TYPES.PULL_REQUEST]);
 
+/** Give Rovo the engine's decision and reason together. When an item is
+ * conditional, include which review must result in a change before acting.
+ * Fields left undefined drop out of the JSON returned to the agent.
+ */
 function itemLine(item) {
   return {
     item: NOT_WORK_ITEMS.has(item.type) ? undefined : item.key,
