@@ -167,9 +167,9 @@ function ChangesView({ projectKey }) {
 const GAP_STYLE = { 3: 'removed', 2: 'moved', 1: 'default' };
 const GAP_HEAD = {
   cells: [
-    { key: 'gap', content: 'Gap' },
-    { key: 'item', content: 'Item' },
-    { key: 'type', content: 'Type' },
+    { key: 'gap', content: 'Gap', width: 42, shouldTruncate: false },
+    { key: 'item', content: 'Item', width: 40 },
+    { key: 'type', content: 'Type', width: 18 },
   ],
 };
 
@@ -223,12 +223,14 @@ function GapsView({ projectKey }) {
     );
   }
 
+  // Lozenges shorten long text. Keep the gap wording in a wrapping Text
+  // cell and use the short work type label for the severity colour.
   const rows = result.gaps.map((g) => ({
     key: `${g.key}-${g.gap}`,
     cells: [
-      { key: 'gap', content: <Lozenge appearance={GAP_STYLE[g.severity]}>{g.label}</Lozenge> },
+      { key: 'gap', content: <Text>{g.label}</Text> },
       { key: 'item', content: <ItemLink item={g} /> },
-      { key: 'type', content: g.typeLabel },
+      { key: 'type', content: <Lozenge appearance={GAP_STYLE[g.severity]}>{g.typeLabel}</Lozenge> },
     ],
   }));
 
@@ -245,7 +247,7 @@ function GapsView({ projectKey }) {
         <Coverage label="Risk controls verified for effectiveness" value={result.coverage.riskControls} />
         <Coverage label="Hazards with a risk control" value={result.coverage.hazards} />
       </Inline>
-      {rows.length > 0 ? <DynamicTable head={GAP_HEAD} rows={rows} rowsPerPage={10} /> : <Text>No traceability gaps found.</Text>}
+      {rows.length > 0 ? <DynamicTable isFixedSize head={GAP_HEAD} rows={rows} rowsPerPage={10} /> : <Text>No traceability gaps found.</Text>}
       <Heading as="h3">{`Suspect tests · ${result.suspectTests.length}`}</Heading>
       <Text>Coverage counts links. A test needs fresh evidence until all its visible plan tasks are done.</Text>
       {result.suspectTests.map((item) => (

@@ -15,6 +15,7 @@ test('link chains and new metadata do not change the pre-upgrade demo hash', asy
   const hazard = displayed.impacted.find((item) => item.key === 'HAZ-1');
   assert.deepEqual(hazard.trail, ['CR-1 changes SRS-1', 'SRS-1 implements RC-1', 'RC-1 mitigates HAZ-1']);
   assert.equal(hazard.trailUrls.at(-1), 'https://example.org/HAZ-1');
+  assert.deepEqual(hazard.trailLabels, ['SRS-1', 'RC-1', 'HAZ-1']);
   assert.equal(hazard.path, undefined);
   assert.deepEqual(displayed.changed[0].trail, ['CR-1 changes SRS-1']);
 });
@@ -30,6 +31,7 @@ test('graph PRs and pages are named by title throughout the trace', async () => 
   };
   const { impacted } = displayItems(await computeImpact('RQ-1', createMemoryProvider(graph)));
   assert.deepEqual(impacted.map((i) => i.trail[0]), ['RQ-1 is implemented in code by Fix', 'RQ-1 is documented in page "Design"']);
+  assert.deepEqual(impacted.map((i) => i.trailLabels[0]), ['Fix', 'page "Design"']);
   assert.equal(labelOf({ type: 'designPage' }), 'a design page');
   assert.equal(labelOf({ type: 'pullRequest', key: 'pr:ari' }), 'a pull request');
 });

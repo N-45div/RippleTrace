@@ -16,13 +16,13 @@ export const ACTION_STYLE = {
 };
 const ACTION_ORDER = ['SAFETY', 'REVERIFY', 'CODE_REVIEW', 'REVIEW'];
 
+// DynamicTable head widths are percentages. With isFixedSize, a long title
+// or owner name cannot take space away from the explanation in a Jira panel.
 const IMPACT_HEAD = {
   cells: [
-    { key: 'action', content: 'Action' },
-    { key: 'item', content: 'Item' },
-    { key: 'why', content: 'Reason and trace path' },
-    { key: 'owner', content: 'Owner' },
-    { key: 'task', content: 'Plan Task' },
+    { key: 'item', content: 'Item and owner', width: 30 },
+    { key: 'why', content: 'Reason and trace path', width: 52, shouldTruncate: false },
+    { key: 'task', content: 'Plan Task', width: 18 },
   ],
 };
 
@@ -57,15 +57,30 @@ export function ItemLink({ item }) {
   );
 }
 
-function TracePath({ item }) {
+/** Show each node once. The tooltip on a link explains how the preceding
+ * item leads to it, while the full reason remains visible without hovering.
+ */
+function TracePath({ root, item }) {
   return (
     <Stack space="space.050">
+      <Inline>
+        <Tooltip content={item.reference}>
+          <Lozenge appearance={item.conditional ? 'default' : ACTION_STYLE[item.action]} isBold={!item.conditional}>
+            {item.actionLabel}
+          </Lozenge>
+        </Tooltip>
+      </Inline>
       <Text>{item.why}</Text>
       <Inline space="space.050" shouldWrap>
+        <Link href={root.url} openNewTab>{root.key}</Link>
         {item.trail.map((step, index) => (
           <Inline key={index} space="space.050">
-            {index > 0 && <Text>→</Text>}
-            {item.trailUrls[index] ? <Link href={item.trailUrls[index]} openNewTab>{step}</Link> : <Text>{step}</Text>}
+            <Text>→</Text>
+            <Tooltip content={step}>
+              {item.trailUrls[index]
+                ? <Link href={item.trailUrls[index]} openNewTab>{item.trailLabels[index]}</Link>
+                : <Text>{item.trailLabels[index]}</Text>}
+            </Tooltip>
           </Inline>
         ))}
       </Inline>
@@ -73,6 +88,9 @@ function TracePath({ item }) {
   );
 }
 
+/** Link to the Jira sub-task and show the status from the same read used
+ * for the progress bar and closure preview, including unavailable tasks.
+ */
 function TaskLink({ task, result }) {
   const status = result.taskStatuses[task.key];
   const href = new URL(`/browse/${task.key}`, result.root.url).href;
@@ -84,24 +102,27 @@ function TaskLink({ task, result }) {
   );
 }
 
+/** Keep ownership beside the item and the action beside its explanation.
+ * Conditional items carry their dependency in the reason and normally have
+ * no new task, but may still have one retained from an earlier approval.
+ */
 function impactRow(item, task, result) {
-  const label = item.conditional ? `${item.actionLabel} (if ${item.via} changes)` : item.actionLabel;
   return {
     key: item.key,
     cells: [
       {
-        key: 'action',
+        key: 'item',
         content: (
-          <Tooltip content={item.reference}>
-            <Lozenge appearance={item.conditional ? 'default' : ACTION_STYLE[item.action]} isBold={!item.conditional}>
-              {label}
-            </Lozenge>
-          </Tooltip>
+          <Stack space="space.050">
+            <ItemLink item={item} />
+            <Inline space="space.100" shouldWrap alignBlock="center">
+              <Text>{item.typeLabel}</Text>
+              <Owner owner={item.owner} />
+            </Inline>
+          </Stack>
         ),
       },
-      { key: 'item', content: <Stack><ItemLink item={item} /><Text>{item.typeLabel}</Text></Stack> },
-      { key: 'why', content: <TracePath item={item} /> },
-      { key: 'owner', content: <Owner owner={item.owner} /> },
+      { key: 'why', content: <TracePath root={result.root} item={item} /> },
       { key: 'task', content: task ? <TaskLink task={task} result={result} /> : item.conditional ? 'Conditional' : 'No task' },
     ],
   };
@@ -211,10 +232,13 @@ export function PlanProgress({ result }) {
   );
 }
 
+/** Match plan tasks by target key. The analysis order can change between
+ * approval and display, so positions in the two arrays are unrelated.
+ */
 export function ImpactTable({ result }) {
   const tasks = new Map((result.plan?.tasks ?? []).map((task) => [task.itemKey, task]));
   const rows = result.impacted.map((item) => impactRow(item, tasks.get(item.key), result));
-  return rows.length ? <DynamicTable head={IMPACT_HEAD} rows={rows} /> : null;
+  return rows.length ? <DynamicTable isFixedSize head={IMPACT_HEAD} rows={rows} /> : null;
 }
 
 export function OwnersAndTeams({ result, showNotice = true }) {

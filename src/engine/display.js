@@ -8,8 +8,9 @@ export function labelOf(node) {
   return node.key;
 }
 
-/** A human-readable chain shared by the panel, Rovo and Confluence.
- * The parallel URLs let UI Kit link each step to the item it reaches.
+/** Each step has a full explanation for Rovo, Confluence and tooltips.
+ * The panel can draw a compact chain of linked names without parsing prose
+ * or exposing internal page and pull request identifiers.
  */
 export function displayItems({ root, changed, impacted }) {
   const nodes = new Map([root, ...changed, ...impacted].map((item) => [item.key, item]));
@@ -20,6 +21,7 @@ export function displayItems({ root, changed, impacted }) {
     trail: path.map(({ from, kind, dir, to }) =>
       `${labelOf(nodes.get(from))} ${EDGE_LABELS[kind][dir]} ${labelOf(nodes.get(to))}`
     ),
+    trailLabels: path.map(({ to }) => labelOf(nodes.get(to))),
     trailUrls: path.map(({ to }) => nodes.get(to).url),
   });
   return { changed: changed.map(display), impacted: impacted.map(display) };
