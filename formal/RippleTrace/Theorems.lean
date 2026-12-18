@@ -166,4 +166,65 @@ theorem complete_within_bound (q : Query) (es : List Edge) (k : Key) :
     obtain ⟨b, eq, _⟩ := never_downgraded candidate
     exact ⟨b, eq⟩
 
+/-- A definite safety candidate gives a definite safety or changed report. -/
+theorem definite_safety {depth : Nat} (h : Candidate q es k ⟨false, .safety, depth⟩) :
+    ∃ a, report q es k = some a ∧ a.conditional = false ∧
+      (a.action = .safety ∨ a.action = .changed) := by
+  obtain ⟨⟨c, act, d⟩, eq, top⟩ := never_downgraded h
+  refine ⟨_, eq, ?_⟩
+  cases c <;> cases act <;> simp [AtLeast, Decision.strength, Action.severity] at top ⊢
+
+/-- A stronger decision preserves definiteness. Decisions that dominate each other coincide. -/
+theorem ranking (a b : Decision) :
+    (AtLeast a b → b.conditional = false → a.conditional = false) ∧
+    (AtLeast a b → AtLeast b a → a = b) := by
+  rcases a with ⟨ca, aa, da⟩
+  rcases b with ⟨cb, ab, db⟩
+  cases ca <;> cases cb <;> cases aa <;> cases ab <;>
+    simp [AtLeast, Decision.strength, Action.severity] <;> omega
+
+/-- Adding edges preserves every walk with the same length and final visit. -/
+theorem walk_subset (sub : es ⊆ fs) (h : Walk q es n v) : Walk q fs n v := by
+  induction h with
+  | start => exact .start
+  | step _ room mem move ih => exact .step ih room (sub mem) move
+
+/-- Definite membership counts both changed and impacted items. -/
+def Definite (result : Option Decision) : Prop :=
+  ∃ a, result = some a ∧ a.conditional = false
+
+/-- Adding edges preserves or strengthens each reported decision and retains
+every key in the definite changed-or-impacted set. -/
+theorem monotone (q : Query) (k : Key) (sub : es ⊆ fs) :
+    (∀ a, report q es k = some a → ∃ b, report q fs k = some b ∧ AtLeast b a) ∧
+    (Definite (report q es k) → Definite (report q fs k)) := by
+  have stronger (a : Decision) (h : report q es k = some a) :
+      ∃ b, report q fs k = some b ∧ AtLeast b a := by
+    obtain ⟨n, p, walk, eligible⟩ := reported_candidate h
+    exact never_downgraded ⟨n, p, walk_subset sub walk, eligible⟩
+  refine ⟨stronger, ?_⟩
+  rintro ⟨a, eq, definite⟩
+  obtain ⟨b, eq', top⟩ := stronger a eq
+  exact ⟨b, eq', (ranking b a).1 top definite⟩
+
+/-- Edge lists with the same members give identical optional decisions at every key. -/
+theorem order_independent (q : Query) (same : ∀ e, e ∈ es ↔ e ∈ fs) (k : Key) :
+    report q es k = report q fs k := by
+  have forward := (monotone q k (es := es) (fs := fs) (fun h => (same _).mp h)).1
+  have backward := (monotone q k (es := fs) (fs := es) (fun h => (same _).mpr h)).1
+  cases h : report q es k with
+  | none =>
+    cases h' : report q fs k with
+    | none => rfl
+    | some b =>
+      obtain ⟨_, eq, _⟩ := backward b h'
+      rw [h] at eq
+      contradiction
+  | some a =>
+    obtain ⟨b, eq, ba⟩ := forward a h
+    obtain ⟨c, eq', cb⟩ := backward b eq
+    rw [h] at eq'
+    cases eq'
+    rw [eq, (ranking a b).2 cb ba]
+
 end RippleTrace

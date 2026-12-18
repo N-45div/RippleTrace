@@ -13,6 +13,12 @@ namespace RippleTrace
 #print axioms never_downgraded
 #print axioms complete_within_bound
 
+#print axioms definite_safety
+#print axioms ranking
+#print axioms walk_subset
+#print axioms monotone
+#print axioms order_independent
+
 #print axioms gate_iff
 #print axioms no_plan
 #print axioms missing_status
