@@ -39,6 +39,10 @@ test('successes from prior batches survive a later Jira failure', async () => {
   };
   await assert.rejects(createBatches(Array(51).fill(items[0]), bulk, (keys) => saved.push(...keys)), /timeout/);
   assert.equal(saved.length, 50);
+  const checkpoints = [];
+  const partial = async (batch) => batch.length === 1 ? {} : bulk(batch);
+  await assert.rejects(createBatches(Array(51).fill(items[0]), partial, (keys) => checkpoints.push(keys)), /0 of 1/);
+  assert.deepEqual(checkpoints, [saved, saved]);
   await assert.rejects(createBatches(items, async () => ({}), (keys) => assert.deepEqual(keys, [])), /0 of 3/);
   checkPlanSize({ tasks: [] }, items);
   assert.throws(() => checkPlanSize({ tasks: [] }, Array(500).fill(items[0])), /too large/);

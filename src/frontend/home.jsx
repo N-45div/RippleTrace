@@ -1,6 +1,7 @@
 // Ripple Trace global page (UI Kit): Apps > Ripple Trace in Jira.
 //
-// One space picker at the top, then three tabs:
+// One space picker at the top, then four tabs:
+//   - Change Requests: approval and task progress across the space
 //   - Traceability gaps: coverage figures and every missing link an auditor
 //     would find (untested requirements, unverified risk controls, ...)
 //   - What-if: pick any requirement, risk control or change request and see
@@ -8,12 +9,14 @@
 //   - Demo setup: create the Aurora Pump demo data in the chosen space
 import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
+  BarChart,
   Box,
   Button,
   DynamicTable,
   Heading,
   Inline,
   Label,
+  Link,
   Lozenge,
   ProgressBar,
   SectionMessage,
@@ -27,7 +30,8 @@ import ForgeReconciler, {
   Text,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
-import { ImpactSummary, ImpactTable, PlanProgress, ItemLink, NotAnalysable, provenance } from './impact.jsx';
+import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, ItemLink, NotAnalysable } from './impact.jsx';
+import { provenance } from '../engine/display.js';
 
 /** Call a resolver that answers { ok, ... } and throw its error otherwise. */
 async function call(name, payload = {}) {
@@ -44,28 +48,154 @@ const Problem = ({ title, error }) => (
   </SectionMessage>
 );
 
+// ------------------------------------------------------ change requests
+
+/** Show the exact count beside UI Kit's charts so readers can get the
+ * figures without hovering over individual bars.
+ */
+function Metric({ label, value, background = 'color.background.neutral' }) {
+  return (
+    <Box padding="space.200" backgroundColor={background}>
+      <Stack space="space.050">
+        <Text>{label}</Text>
+        <Heading as="h4" size="xlarge">{String(value)}</Heading>
+      </Stack>
+    </Box>
+  );
+}
+
+const CHANGE_HEAD = {
+  cells: [
+    { key: 'change', content: 'Change Request' },
+    { key: 'status', content: 'Jira status' },
+    { key: 'approval', content: 'Plan' },
+    { key: 'tasks', content: 'Tasks done' },
+    { key: 'record', content: 'Confluence record' },
+  ],
+};
+
+/** DynamicTable expects cells in header order. Keep workflow status,
+ * approval and task progress separate because each can change on its own.
+ */
+function changeRow(row) {
+  return {
+    key: row.key,
+    cells: [
+      { key: 'change', content: (
+        <Stack space="space.050">
+          <Link href={row.url} openNewTab>{`${row.key} · ${row.title}`}</Link>
+          <Text>{row.assignee}</Text>
+        </Stack>
+      ) },
+      { key: 'status', content: row.status },
+      { key: 'approval', content: (
+        <Stack space="space.050">
+          <Lozenge appearance={row.approved ? 'success' : 'moved'}>{row.approved ? 'Approved' : 'Awaiting plan'}</Lozenge>
+          {row.approvedOn && <Text>{row.approvedOn}</Text>}
+          {row.approved && <Text>{`Independent reviewer · ${row.independent}`}</Text>}
+        </Stack>
+      ) },
+      { key: 'tasks', content: row.total ? (
+        <Stack space="space.050">
+          <Text>{`${row.done} of ${row.total}`}</Text>
+          <ProgressBar value={row.ratio} appearance={row.ratio === 1 ? 'success' : 'default'} ariaLabel={`${row.key} tasks done`} />
+          {row.unavailable > 0 && <Text>{`${row.unavailable} unavailable`}</Text>}
+        </Stack>
+      ) : row.approved ? 'No tasks' : '—' },
+      { key: 'record', content: row.recordUrl
+        ? <Link href={row.recordUrl} openNewTab>View record</Link>
+        : row.recordError ? 'Write failed' : row.approved ? 'Pending' : '—' },
+    ],
+  };
+}
+
+/** Refresh the figures, chart and table together. They share one resolver
+ * response, including its limit on how many requests were checked.
+ */
+function ChangesView({ projectKey }) {
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setResult(await call('changeRequests', { projectKey }));
+    } catch (e) {
+      setError(String(e?.message ?? e));
+    } finally {
+      setLoading(false);
+    }
+  }, [projectKey]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  if (loading && !result) return <Spinner label="Reading change requests" />;
+  return (
+    <Stack space="space.200">
+      <Inline alignBlock="center" spread="space-between" shouldWrap>
+        <Heading as="h3">{`Change Requests in ${projectKey}`}</Heading>
+        <Button onClick={refresh} isDisabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button>
+      </Inline>
+      {error && <Problem title="Could not read change requests" error={error} />}
+      {!error && result?.total === 0 && (
+        <SectionMessage title="No Change Requests yet" appearance="information">
+          <Text>Open Demo setup to create the Aurora Pump example, or add a Change Request in this space.</Text>
+        </SectionMessage>
+      )}
+      {!error && result?.total > 0 && (
+        <Stack space="space.200">
+          {result.truncated && <Text>{`Showing the first ${result.total} requests by key. All figures refer to this selection.`}</Text>}
+          <Inline space="space.150" shouldWrap>
+            <Metric label="Change Requests" value={result.total} />
+            <Metric label="Approved plans" value={result.approved} background="color.background.success" />
+            <Metric label="Awaiting plan" value={result.awaiting} background="color.background.warning" />
+            <Metric label="Tasks outstanding" value={result.outstanding} background="color.background.information" />
+          </Inline>
+          <BarChart
+            title="Change Requests by plan progress"
+            data={result.chart}
+            xAccessor="stage"
+            yAccessor="requests"
+            height={240}
+            hideMenu
+          />
+          <Text>Open a request’s Ripple Trace panel to check for drift and preview the closure gate. Unavailable tasks count as outstanding.</Text>
+          <DynamicTable head={CHANGE_HEAD} rows={result.rows.map(changeRow)} rowsPerPage={10} label="Change Requests and plan progress" />
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
 // ---------------------------------------------------------------- gaps
 
 const GAP_STYLE = { 3: 'removed', 2: 'moved', 1: 'default' };
 const GAP_HEAD = {
   cells: [
-    { key: 'gap', content: 'Gap' },
-    { key: 'item', content: 'Item' },
-    { key: 'type', content: 'Type' },
+    { key: 'gap', content: 'Gap', width: 42, shouldTruncate: false },
+    { key: 'item', content: 'Item', width: 40 },
+    { key: 'type', content: 'Type', width: 18 },
   ],
 };
 
 /** "12 of 13 leaf requirements have a verifying test" with a bar. */
 function Coverage({ label, value }) {
-  const ratio = value.total ? value.covered / value.total : 1;
+  const ratio = value.total ? value.covered / value.total : 0;
   return (
     <Stack space="space.050">
       <Text>{`${label}: ${value.covered} of ${value.total}`}</Text>
-      <ProgressBar value={ratio} appearance={ratio === 1 ? 'success' : 'default'} ariaLabel={label} />
+      {value.total > 0 && <ProgressBar value={ratio} appearance={ratio === 1 ? 'success' : 'default'} ariaLabel={label} />}
     </Stack>
   );
 }
 
+/** Show missing links separately from tests waiting for fresh evidence.
+ * Completing a re-verification task can remove a suspect test on the next
+ * scan without changing any link or the coverage figures.
+ */
 function GapsView({ projectKey }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -105,26 +235,31 @@ function GapsView({ projectKey }) {
     );
   }
 
+  // Lozenges shorten long text. Keep the gap wording in a wrapping Text
+  // cell and use the short work type label for the severity colour.
   const rows = result.gaps.map((g) => ({
     key: `${g.key}-${g.gap}`,
     cells: [
-      { key: 'gap', content: <Lozenge appearance={GAP_STYLE[g.severity]}>{g.label}</Lozenge> },
+      { key: 'gap', content: <Text>{g.label}</Text> },
       { key: 'item', content: <ItemLink item={g} /> },
-      { key: 'type', content: g.typeLabel },
+      { key: 'type', content: <Lozenge appearance={GAP_STYLE[g.severity]}>{g.typeLabel}</Lozenge> },
     ],
   }));
 
   return (
     <Stack space="space.200">
-      <Heading as="h3">
-        {result.gaps.length === 0 ? 'No traceability gaps' : `${result.gaps.length} traceability gap${result.gaps.length === 1 ? '' : 's'}`}
-      </Heading>
+      <Inline space="space.150" shouldWrap>
+        <Metric label="Work items scanned" value={result.scanned} />
+        <Metric label="Traceability gaps" value={result.gaps.length} background={rows.length ? 'color.background.warning' : 'color.background.success'} />
+        <Metric label="Suspect tests" value={result.suspectTests.length} background="color.background.information" />
+      </Inline>
+      <Heading as="h3">Link coverage</Heading>
       <Inline space="space.400" shouldWrap>
         <Coverage label="Leaf requirements with a verifying test" value={result.coverage.requirements} />
         <Coverage label="Risk controls verified for effectiveness" value={result.coverage.riskControls} />
         <Coverage label="Hazards with a risk control" value={result.coverage.hazards} />
       </Inline>
-      {rows.length > 0 && <DynamicTable head={GAP_HEAD} rows={rows} />}
+      {rows.length > 0 ? <DynamicTable isFixedSize head={GAP_HEAD} rows={rows} rowsPerPage={10} /> : <Text>No traceability gaps found.</Text>}
       <Heading as="h3">{`Suspect tests · ${result.suspectTests.length}`}</Heading>
       <Text>Coverage counts links. A test needs fresh evidence until all its visible plan tasks are done.</Text>
       {result.suspectTests.map((item) => (
@@ -145,6 +280,10 @@ function GapsView({ projectKey }) {
 
 // ---------------------------------------------------------------- what-if
 
+/** The picker can analyse another item without opening its Jira panel.
+ * Share the panel's read-only components and leave approval on the issue
+ * so the resolver can verify the issue key supplied by Jira.
+ */
 function WhatIfView({ projectKey }) {
   const [items, setItems] = useState(null);
   const [chosen, setChosen] = useState(null);
@@ -193,6 +332,7 @@ function WhatIfView({ projectKey }) {
           <ImpactSummary result={result} />
           <PlanProgress result={result} />
           <ImpactTable result={result} />
+          <OwnersAndTeams result={result} showNotice={false} />
           <Text>{provenance(result)}</Text>
         </Stack>
       )}
@@ -225,6 +365,10 @@ const STEP_HEAD = {
   ],
 };
 
+/** Run the four setup steps in order, each in its own Forge invocation.
+ * This gives each step a separate time budget. Keep the failed step visible
+ * so an administrator knows which permission or project setting to check.
+ */
 function SetupView({ projectKey, onFinished }) {
   // Per-step state: { status, result }.
   const [progress, setProgress] = useState({});
@@ -276,8 +420,9 @@ function SetupView({ projectKey, onFinished }) {
   return (
     <Stack space="space.200">
       <Text>
-        Creates the Aurora Pump demo in this space: a fictional insulin pump with requirements, hazards, risk controls,
-        tests and design documents, all linked. Safe to run again; it only adds what is missing.
+        Creates the fictional Aurora Pump demo with linked requirements, hazards, risk controls, tests and design documents.
+        Setup assigns new Jira work items to you when Jira allows it. Otherwise it keeps Jira’s default assignment.
+        Running setup again fills in missing items and refreshes remote links without reassigning existing work.
       </Text>
       <SectionMessage appearance="information" title="Before you start">
         <Text>
@@ -306,12 +451,14 @@ function SetupView({ projectKey, onFinished }) {
 
 // ---------------------------------------------------------------- page
 
+/** Keep the space picker above the tabs. A new project or setup run changes
+ * each tab's React key so local results cannot carry over to the next scan.
+ */
 function App() {
   const [projects, setProjects] = useState(null);
   const [project, setProject] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  // Bumped when the demo setup finishes. It is part of the gaps and what-if
-  // views' keys, so React remounts them and they scan the new data.
+  // Bump the view keys when setup finishes so every data tab re-reads Jira.
   const [dataVersion, setDataVersion] = useState(0);
 
   // Load the space picker once. Default to AUR (the demo space) if present.
@@ -336,17 +483,21 @@ function App() {
           <Text>Create a company-managed Jira space first, then reload this page.</Text>
         </SectionMessage>
       ) : (
-        <>
+        <Stack space="space.200">
           <Stack>
             <Label labelFor="space">Jira space</Label>
             <Select id="space" options={projects} value={project} onChange={(o) => o && setProject(o)} />
           </Stack>
           <Tabs id="ripple-trace-home-tabs">
             <TabList>
+              <Tab>Change Requests</Tab>
               <Tab>Traceability gaps</Tab>
               <Tab>What-if</Tab>
               <Tab>Demo setup</Tab>
             </TabList>
+            <TabPanel>
+              <Box paddingBlock="space.200">{project && <ChangesView key={`${project.value}-changes-${dataVersion}`} projectKey={project.value} />}</Box>
+            </TabPanel>
             <TabPanel>
               <Box paddingBlock="space.200">{project && <GapsView key={`${project.value}-${dataVersion}`} projectKey={project.value} />}</Box>
             </TabPanel>
@@ -357,7 +508,7 @@ function App() {
               <Box paddingBlock="space.200">{project && <SetupView projectKey={project.value} onFinished={() => setDataVersion((v) => v + 1)} />}</Box>
             </TabPanel>
           </Tabs>
-        </>
+        </Stack>
       )}
     </Stack>
   );

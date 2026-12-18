@@ -23,7 +23,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # The unit tests use only Node built-ins, so no install is needed.
+      # One test runs a resolver through the real @forge/resolver package.
+      - run: npm ci
       - run: npm test
       - name: Check that the test graphs are the ones the generator makes
         run: |

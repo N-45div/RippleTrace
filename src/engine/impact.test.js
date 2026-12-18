@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { computeImpact } from './impact.js';
 import { createMemoryProvider } from './memory-provider.js';
 import { DEMO_GRAPH } from '../demo/insulin-pump.js';
+import { actionById } from './model.js';
 
 const demo = () => createMemoryProvider(DEMO_GRAPH);
 const byKey = (result) => Object.fromEntries(result.impacted.map((i) => [i.key, i]));
@@ -48,6 +49,36 @@ test('a change that touches a risk control is safety-relevant', async () => {
   assert.equal(result.summary.total, 13);
   assert.equal(result.summary.definite, 10);
   assert.equal(result.summary.conditional, 3);
+});
+
+// These fingerprints and decisions predate the warning fix. A directly
+// changed control has no SAFETY action of its own, even in a what-if run.
+const isolatedControl = {
+  nodes: [{ key: 'CR-1', type: 'changeRequest' }, { key: 'RC-1', type: 'riskControl' }],
+  edges: [{ from: 'CR-1', kind: 'changes', to: 'RC-1' }],
+};
+for (const [key, fingerprint] of [
+  ['CR-1', '48efaf2aa229bbb35655cf73b6686574cd0adbd9dde90327c55df6611ed89a7f'],
+  ['RC-1', '8c26caa33782dc219104c2042e69b185058d926c64247c342c0ab65defefb0ba'],
+]) {
+  test(`${key} flags a changed control without a hazard and preserves the original decisions and hash`, async () => {
+    const result = await computeImpact(key, createMemoryProvider(isolatedControl));
+    assert.equal(result.fingerprint, fingerprint);
+    assert.deepEqual(result.changed.map((i) => [i.key, i.action]), [['RC-1', 'CHANGED']]);
+    assert.deepEqual(result.impacted, []);
+    assert.equal(result.summary.total, 0);
+    assert.equal(result.summary.safetyRelevant, true);
+  });
+}
+
+test('a conditional safety action alone does not raise the safety warning', async () => {
+  const graph = {
+    nodes: [{ key: 'REQ-1', type: 'requirement' }, { key: 'REQ-2', type: 'requirement' }, { key: 'RC-1', type: 'riskControl' }],
+    edges: [{ from: 'REQ-2', kind: 'derives', to: 'REQ-1' }, { from: 'REQ-2', kind: 'implements', to: 'RC-1' }],
+  };
+  const result = await computeImpact('REQ-1', createMemoryProvider(graph));
+  assert.equal(result.summary.byAction.SAFETY.conditional, 1);
+  assert.equal(result.summary.safetyRelevant, false);
 });
 
 test('conditional items name the item they depend on', async () => {
@@ -133,6 +164,41 @@ test('owners are counted per impacted item', async () => {
 
 test('unknown root is an error', async () => {
   await assert.rejects(() => computeImpact('NOPE-1', demo()), /Unknown item/);
+});
+
+test('shared controls expand once, equal paths break ties and a direct change outranks review', async () => {
+  const nodes = [
+    { key: 'CR-1', type: 'changeRequest' },
+    { key: 'REQ-1', type: 'requirement' },
+    { key: 'REQ-2', type: 'requirement' },
+    { key: 'RC-1', type: 'riskControl', owner: { accountId: 'a' } },
+    { key: 'TC-1', type: 'testCase', owner: { accountId: 'b' } },
+  ];
+  const edges = ['REQ-2', 'REQ-1'].flatMap((key) => [
+    { from: 'CR-1', kind: 'changes', to: key },
+    { from: key, kind: 'implements', to: 'RC-1' },
+    { from: 'TC-1', kind: 'verifies', to: key },
+  ]);
+  // A second, longer route to the same test must not replace the short one.
+  edges.push({ from: 'TC-1', kind: 'verifies', to: 'RC-1' });
+  const provider = createMemoryProvider({ nodes, edges });
+  const result = await computeImpact('CR-1', provider);
+  assert.equal(result.changed.length, 2);
+  assert.equal(result.impacted.length, 2);
+  assert.ok(result.impacted.every((item) => item.path[0].to === 'REQ-1'));
+  assert.deepEqual(result.summary.owners.map((o) => o.accountId), ['a', 'b']);
+  const getNode = provider.getNode;
+  provider.getNode = (key) => key === 'TC-1' ? null : getNode(key);
+  assert.equal((await computeImpact('CR-1', provider)).impacted.length, 1);
+});
+
+test('model rejects unknown actions and broken fixture links', () => {
+  assert.equal(actionById('SAFETY').taskVerb, 'Re-assess risk');
+  assert.throws(() => actionById('UNKNOWN'), /Unknown action/);
+  for (const key of ['from', 'to']) {
+    const edge = { from: 'CR-1', to: 'CR-1', [key]: 'missing' };
+    assert.throws(() => createMemoryProvider({ nodes: DEMO_GRAPH.nodes, edges: [edge] }), /unknown item/);
+  }
 });
 
 // Live run, Dec 11: the panel and Rovo showed "page:5865473 documents AUR-6".

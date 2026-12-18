@@ -31,11 +31,13 @@ import ForgeReconciler, {
   User,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
-import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, NotAnalysable, provenance } from './impact.jsx';
+import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, NotAnalysable } from './impact.jsx';
+import { countLabel, provenance } from '../engine/display.js';
 
 /**
- * Whether the change may be closed, as the workflow gate will decide it.
- * Shown under an approved plan so nobody is surprised by a blocked transition.
+ * Preview closure with the tasks visible to the person using the panel.
+ * The workflow validator checks again at transition time. A failed status
+ * read leaves gate empty, with the reason shown by PlanProgress instead.
  */
 function ClosureStatus({ gate }) {
   if (!gate) return null;
@@ -55,6 +57,10 @@ function ClosureStatus({ gate }) {
   );
 }
 
+/** The modal compares the current user with the reporter. After approval
+ * show the stored comparison, even when a different user opens the panel.
+ * Neither a match nor an unknown identity disables the Approve button.
+ */
 function ReviewAdvice({ status }) {
   if (status === 'yes') return <Text>Independent reviewer · Yes, the approver differs from the reporter.</Text>;
   return (
@@ -67,6 +73,12 @@ function ReviewAdvice({ status }) {
   );
 }
 
+/** The issue panel is the one place a reviewer can approve work. Send the
+ * fingerprint and proposed space they saw so the resolver can check both
+ * again before writing. Jira approval can succeed even if Confluence fails.
+ * In that case, offer to retry just the record while the scope still matches.
+ * Pass the returned analysis to both tabs to avoid another round of reads.
+ */
 function PlanSection({ result, onApproved }) {
   const [confirming, setConfirming] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -82,10 +94,7 @@ function PlanSection({ result, onApproved }) {
       const { siteUrl } = await view.getContext();
       const answer = await invoke('approvePlan', { siteUrl, spaceKey: destination.key, fingerprint: result.fingerprint });
       if (!answer.ok) setError(answer.error);
-      else {
-        setConfirming(false);
-        await onApproved();
-      }
+      else onApproved(answer);
     } catch (e) {
       setError(String(e?.message ?? e));
     }
@@ -106,7 +115,7 @@ function PlanSection({ result, onApproved }) {
           <Inline space="space.050" alignBlock="center" shouldWrap>
             <Text>Approved by</Text>
             <User accountId={plan.accountId} />
-            <Text>{`on ${plan.approvedAt.slice(0, 10)} · ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}`}</Text>
+            <Text>{`on ${plan.approvedAt.slice(0, 10)} · ${countLabel(plan.tasks.length, 'task')}`}</Text>
             {plan.record && (
               <Link href={plan.record.url} openNewTab>
                 {`Change Impact Analysis record${plan.record.spaceKey ? ` in ${plan.record.spaceKey}` : ''}${plan.record.fallback ? ' (fallback space)' : ''}`}
@@ -147,7 +156,7 @@ function PlanSection({ result, onApproved }) {
               <Stack space="space.100">
                 {retryRecord ? <Text>The original approval and existing tasks are kept.</Text> : (
                   <Stack space="space.100">
-                    <Text>{`Create missing sub-tasks under ${root.key} for ${definite} definitely affected items. Ripple Trace will try to assign each new task to its owner and label affected tests suspect.`}</Text>
+                    <Text>{`Create missing sub-tasks under ${root.key} for ${countLabel(definite, 'definitely affected item')}. Ripple Trace will try to assign each new task to its owner and label affected tests suspect.`}</Text>
                     <Text>Your approval and the analysis fingerprint will be recorded.</Text>
                     <ReviewAdvice status={result.reviewer} />
                   </Stack>
@@ -178,6 +187,9 @@ function PlanSection({ result, onApproved }) {
   );
 }
 
+/** Load the current issue on mount and on Re-run. Forge supplies the issue
+ * key to the resolver, so the browser only has to provide the site URL.
+ */
 function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -224,7 +236,7 @@ function App() {
           <Stack space="space.200">
             <ImpactSummary result={result} />
             <PlanProgress result={result} />
-            <PlanSection result={result} onApproved={run} />
+            <PlanSection result={result} onApproved={setResult} />
             <ImpactTable result={result} />
             <Inline space="space.100" alignBlock="center" shouldWrap>
               <Button appearance="subtle" onClick={run} isDisabled={loading}>

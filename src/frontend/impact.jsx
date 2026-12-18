@@ -4,7 +4,8 @@
 import React from 'react';
 import { DynamicTable, Heading, Inline, Link, Lozenge, ProgressBar, SectionMessage, Stack, Strong, Text, Tooltip, User } from '@forge/react';
 import { NODE_TYPES } from '../engine/model.js';
-import { labelOf } from '../engine/display.js';
+import { countLabel, labelOf } from '../engine/display.js';
+import { graphNotes, teamPreview } from '../engine/context.js';
 
 // Lozenge colour per action, strongest first (see engine/model.js ACTIONS).
 export const ACTION_STYLE = {
@@ -16,13 +17,13 @@ export const ACTION_STYLE = {
 };
 const ACTION_ORDER = ['SAFETY', 'REVERIFY', 'CODE_REVIEW', 'REVIEW'];
 
+// DynamicTable head widths are percentages. With isFixedSize, a long title
+// or owner name cannot take space away from the explanation in a Jira panel.
 const IMPACT_HEAD = {
   cells: [
-    { key: 'action', content: 'Action' },
-    { key: 'item', content: 'Item' },
-    { key: 'why', content: 'Reason and trace path' },
-    { key: 'owner', content: 'Owner' },
-    { key: 'task', content: 'Plan Task' },
+    { key: 'item', content: 'Item and owner', width: 30 },
+    { key: 'why', content: 'Reason and trace path', width: 52, shouldTruncate: false },
+    { key: 'task', content: 'Plan Task', width: 18 },
   ],
 };
 
@@ -57,15 +58,30 @@ export function ItemLink({ item }) {
   );
 }
 
-function TracePath({ item }) {
+/** Show each node once. The tooltip on a link explains how the preceding
+ * item leads to it, while the full reason remains visible without hovering.
+ */
+function TracePath({ root, item }) {
   return (
     <Stack space="space.050">
+      <Inline>
+        <Tooltip content={item.reference}>
+          <Lozenge appearance={item.conditional ? 'default' : ACTION_STYLE[item.action]} isBold={!item.conditional}>
+            {item.actionLabel}
+          </Lozenge>
+        </Tooltip>
+      </Inline>
       <Text>{item.why}</Text>
       <Inline space="space.050" shouldWrap>
+        <Link href={root.url} openNewTab>{root.key}</Link>
         {item.trail.map((step, index) => (
           <Inline key={index} space="space.050">
-            {index > 0 && <Text>→</Text>}
-            {item.trailUrls[index] ? <Link href={item.trailUrls[index]} openNewTab>{step}</Link> : <Text>{step}</Text>}
+            <Text>→</Text>
+            <Tooltip content={step}>
+              {item.trailUrls[index]
+                ? <Link href={item.trailUrls[index]} openNewTab>{item.trailLabels[index]}</Link>
+                : <Text>{item.trailLabels[index]}</Text>}
+            </Tooltip>
           </Inline>
         ))}
       </Inline>
@@ -73,6 +89,9 @@ function TracePath({ item }) {
   );
 }
 
+/** Link to the Jira sub-task and show the status from the same read used
+ * for the progress bar and closure preview, including unavailable tasks.
+ */
 function TaskLink({ task, result }) {
   const status = result.taskStatuses[task.key];
   const href = new URL(`/browse/${task.key}`, result.root.url).href;
@@ -84,24 +103,28 @@ function TaskLink({ task, result }) {
   );
 }
 
+/** Keep ownership beside the item and the action beside its explanation.
+ * UI Kit renders the cells in array order, matching IMPACT_HEAD above.
+ * Conditional items carry their dependency in the reason and normally have
+ * no new task, but may still have one retained from an earlier approval.
+ */
 function impactRow(item, task, result) {
-  const label = item.conditional ? `${item.actionLabel} (if ${item.via} changes)` : item.actionLabel;
   return {
     key: item.key,
     cells: [
       {
-        key: 'action',
+        key: 'item',
         content: (
-          <Tooltip content={item.reference}>
-            <Lozenge appearance={item.conditional ? 'default' : ACTION_STYLE[item.action]} isBold={!item.conditional}>
-              {label}
-            </Lozenge>
-          </Tooltip>
+          <Stack space="space.050">
+            <ItemLink item={item} />
+            <Inline space="space.100" shouldWrap alignBlock="center">
+              <Text>{item.typeLabel}</Text>
+              <Owner owner={item.owner} />
+            </Inline>
+          </Stack>
         ),
       },
-      { key: 'item', content: <Stack><ItemLink item={item} /><Text>{item.typeLabel}</Text></Stack> },
-      { key: 'why', content: <TracePath item={item} /> },
-      { key: 'owner', content: <Owner owner={item.owner} /> },
+      { key: 'why', content: <TracePath root={result.root} item={item} /> },
       { key: 'task', content: task ? <TaskLink task={task} result={result} /> : item.conditional ? 'Conditional' : 'No task' },
     ],
   };
@@ -124,7 +147,19 @@ function ActionCounts({ summary, items }) {
   );
 }
 
-/** Headline, counts and (if needed) the safety banner for an analysis. */
+/** Only production activity needs a banner above the impact table. */
+function DeploymentNotice({ deployment }) {
+  if (!deployment?.warning) return null;
+  return (
+    <SectionMessage appearance="warning" title="Production deployment activity">
+      <Text>{deployment.warning}</Text>
+    </SectionMessage>
+  );
+}
+
+/** Count downstream items separately from the changed roots. The safety
+ * warning can apply to a changed control even when the item table is empty.
+ */
 export function ImpactSummary({ result }) {
   const { summary, impacted, changed } = result;
   const changedKeys = changed.map((c) => c.key).join(', ');
@@ -132,7 +167,7 @@ export function ImpactSummary({ result }) {
     <Stack space="space.200">
       <Stack space="space.050">
         <Heading as="h3">
-          {summary.total === 0 ? 'No ripple found' : `Ripples to ${summary.total} item${summary.total === 1 ? '' : 's'}`}
+          {summary.total === 0 ? 'No additional affected items found' : `Ripples to ${countLabel(summary.total, 'item')}`}
         </Heading>
         <Text>
           {/* For a change request, name it as well as what it changes: on CR-1 the
@@ -146,15 +181,19 @@ export function ImpactSummary({ result }) {
       {summary.safetyRelevant && (
         <SectionMessage appearance="warning" title="Safety-relevant change">
           <Text>
-            Re-assess affected risk controls and hazards before release. Ripple Trace supports evidence for IEC 62304 §7.4 and §8.2 change control.
+            Review the safety impact of this change before release. Ripple Trace supports evidence for IEC 62304 §7.4 and §8.2 change control.
           </Text>
         </SectionMessage>
       )}
+      <DeploymentNotice deployment={result.deployment} />
     </Stack>
   );
 }
 
-/** Keep tasks from earlier approvals visible even when their item disappeared. */
+/** Show drift and progress independently. A path change can invalidate
+ * the fingerprint without adding or removing an item, and older tasks
+ * still count toward completion even if their targets left the table.
+ */
 export function PlanProgress({ result }) {
   const { plan, planMatches, progress, drift } = result;
   if (!plan) return null;
@@ -171,8 +210,16 @@ export function PlanProgress({ result }) {
           )}
         </SectionMessage>
       )}
-      <Text><Strong>Plan progress</Strong> · {progress.done} of {progress.total} tasks done</Text>
-      <ProgressBar value={progress.ratio} appearance={progress.ratio === 1 ? 'success' : 'default'} ariaLabel="Plan tasks done" />
+      {result.statusUnavailable ? (
+        <SectionMessage appearance="warning" title="Task statuses unavailable">
+          <Text>The approved plan is saved. Refresh the analysis to check progress.</Text>
+        </SectionMessage>
+      ) : (
+        <Stack space="space.050">
+          <Text><Strong>Plan progress</Strong> · {progress.done} of {progress.total} tasks done</Text>
+          <ProgressBar value={progress.ratio} appearance={progress.ratio === 1 ? 'success' : 'default'} ariaLabel="Plan tasks done" />
+        </Stack>
+      )}
       {retained.length > 0 && (
         <Inline space="space.150" shouldWrap>
           <Text>Retained tasks outside current scope</Text>
@@ -183,25 +230,61 @@ export function PlanProgress({ result }) {
   );
 }
 
+/** Match plan tasks by target key. The analysis order can change between
+ * approval and display, so positions in the two arrays are unrelated.
+ * Fixed sizing lets the percentage widths reserve space for the reason
+ * even when a Jira summary or Confluence page title is unusually long.
+ */
 export function ImpactTable({ result }) {
   const tasks = new Map((result.plan?.tasks ?? []).map((task) => [task.itemKey, task]));
   const rows = result.impacted.map((item) => impactRow(item, tasks.get(item.key), result));
-  return rows.length ? <DynamicTable head={IMPACT_HEAD} rows={rows} /> : null;
+  return rows.length ? <DynamicTable isFixedSize head={IMPACT_HEAD} rows={rows} /> : null;
 }
 
-export function OwnersAndTeams({ result }) {
+/** The panel puts this context on its second tab. What-if already shows
+ * the production warning on the same screen, so it can skip that repeat.
+ */
+export function OwnersAndTeams({ result, showNotice = true }) {
   const { owners, total } = result.summary;
+  const { teams, deployment } = result;
+  const { groups, more } = teamPreview(teams);
+  const { deploymentNote, teamNote, visibility } = graphNotes(result);
   const unassigned = total - owners.reduce((sum, owner) => sum + owner.items, 0);
   return (
     <Stack space="space.150">
       <Heading as="h3">Owners of affected items</Heading>
-      <Text>{`${total} items including conditional reviews · ${unassigned} without a known owner`}</Text>
+      <Text>{`${countLabel(total, 'item')} including conditional reviews · ${unassigned} without a known owner`}</Text>
       {owners.map((owner) => (
         <Inline key={owner.accountId ?? owner.displayName} space="space.100" alignBlock="center">
           <Owner owner={owner} />
-          <Text>{`${owner.items} affected item${owner.items === 1 ? '' : 's'}`}</Text>
+          <Text>{countLabel(owner.items, 'affected item')}</Text>
         </Inline>
       ))}
+      {teams && <Heading as="h3">Atlassian Teams</Heading>}
+      {groups.length > 0 && (
+        <Stack space="space.100">
+          <Text>Teamwork Graph memberships can overlap. One item may appear under several teams.</Text>
+          {groups.map((team) => (
+            <Inline key={team.id} space="space.100" alignBlock="center" shouldWrap>
+              <Text><Strong>{team.name}</Strong> · {team.items} affected</Text>
+              {team.owners.map((accountId) => <User key={accountId} accountId={accountId} />)}
+            </Inline>
+          ))}
+          {more && <Text>{more}</Text>}
+        </Stack>
+      )}
+      {teamNote && <Text>{teamNote}</Text>}
+      {deployment && <Heading as="h3">Linked deployments</Heading>}
+      {showNotice && <DeploymentNotice deployment={deployment} />}
+      {deploymentNote && <Text>{deploymentNote}</Text>}
+      {deployment?.deployments.map((d, index) => (
+        <Inline key={index} space="space.100" alignBlock="center" shouldWrap>
+          <ItemLink item={{ title: d.name, url: d.url }} />
+          <Lozenge appearance={d.environment === 'PRODUCTION' ? 'moved' : 'default'}>{d.environment || 'Unknown environment'}</Lozenge>
+          <Text>{[d.environmentName, d.state, d.keys.join(', ')].filter(Boolean).join(' · ')}</Text>
+        </Inline>
+      ))}
+      {visibility && <Text size="small">{visibility}</Text>}
     </Stack>
   );
 }
@@ -216,14 +299,4 @@ export function NotAnalysable({ root }) {
       </Text>
     </SectionMessage>
   );
-}
-
-/** One-line provenance: fingerprint, rule set and how much was read. */
-export function provenance(result) {
-  const base = `Fingerprint ${result.fingerprint.slice(0, 12)} · ${result.ruleset} · ${result.stats.workItemsRead} work items read in ${result.stats.ms} ms`;
-  const twg = result.stats.teamworkGraph;
-  if (!twg || twg.queries === 0) return base;
-  const found = `${twg.pullRequests} pull request${twg.pullRequests === 1 ? '' : 's'}, ${twg.pageOwners} page owner${twg.pageOwners === 1 ? '' : 's'}`;
-  const failed = twg.failed ? `, ${twg.failed} failed (${twg.lastError})` : '';
-  return `${base} · Teamwork Graph: ${twg.queries} queries, ${found}${failed}`;
 }

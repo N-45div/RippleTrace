@@ -1,7 +1,8 @@
 // Pure builders for an approved re-verification plan: task fields and the
 // Confluence audit record. No network calls here, so it is unit tested.
 import { xmlEscape } from '../setup/plan.js';
-import { labelOf } from '../engine/display.js';
+import { countLabel, graphSummary, labelOf } from '../engine/display.js';
+import { graphNotes, teamPreview } from '../engine/context.js';
 import { reviewerStatus } from './reviewer.js';
 
 export const PLAN_PROPERTY = 'rippletrace.plan';
@@ -41,16 +42,39 @@ export function taskDescription(item, analysis) {
   };
 }
 
-/** Title of the Confluence record; includes the fingerprint so it is unique per analysis. */
+/** Keep the original title format so record retries can find existing pages. */
 export function recordTitle(analysis, approvedAt) {
   const date = approvedAt.slice(0, 10);
   return `Change Impact Analysis ${analysis.root.key} ${date} ${analysis.fingerprint.slice(0, 8)}`;
 }
 
+/** The stored ISO timestamp stays intact. Use the same explicit time zone
+ * for every reader of this shared Confluence page, regardless of Forge's locale.
+ */
+function approvalTime(approvedAt) {
+  const time = Date.parse(approvedAt);
+  if (!Number.isFinite(time)) return 'Approval time unknown';
+  const date = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  return `${date.format(time)} UTC`;
+}
+
+// Older plans may lack reviewer identities. Only a known match means
+// self-review, even though both unknown and self-review store false.
+const REVIEW_TEXT = {
+  yes: 'The approver differs from the reporter.',
+  no: 'The approver is also the reporter. Independent review is recommended.',
+  unknown: 'Reviewer independence is unknown. Independent review is recommended.',
+};
+
 /**
- * Confluence storage-format body of the audit record.
+ * Build Confluence storage markup for a snapshot of the approved scope.
+ * Escape text from Jira and Graph before embedding it. Match sub-tasks by
+ * target key because recovered tasks can appear in a different order.
  * @param {object} analysis   From analyzeIssue (supported).
- * @param {object} approval   { accountId, approvedAt, tasks: [{ key, itemKey }] }
+ * @param {object} approval   Saved reviewer details, timestamp, tasks and optional superseded fingerprint.
  * @param {string} siteUrl    Site origin.
  */
 export function recordBody(analysis, approval, siteUrl) {
@@ -60,10 +84,9 @@ export function recordBody(analysis, approval, siteUrl) {
   const user = (accountId) => `<ac:link><ri:user ri:account-id="${esc(accountId)}" /></ac:link>`;
   const owner = (item) => item.owner?.accountId ? user(item.owner.accountId) : esc(item.owner?.displayName || 'Unassigned');
   const s = analysis.summary;
-  const graph = analysis.stats?.teamworkGraph;
-  const context = graph?.queries
-    ? `${graph.queries} queries, ${graph.failed} failed. Found ${graph.pullRequests} linked pull requests and ${graph.pageOwners} page owners.`
-    : 'Teamwork Graph context unavailable.';
+  const { deploymentNote, teamNote, visibility } = graphNotes(analysis);
+  const { groups, more } = teamPreview(analysis.teams);
+  const context = graphSummary(analysis.stats?.teamworkGraph) ?? 'Teamwork Graph context unavailable.';
   const independent = reviewerStatus(approval);
 
   const row = (item) =>
@@ -88,16 +111,22 @@ export function recordBody(analysis, approval, siteUrl) {
     '<h3>Changed items</h3>',
     table(analysis.changed),
     '<h2>Approval</h2>',
-    `<p>Approved by ${approval.accountId ? user(approval.accountId) : 'unknown'} on ${esc(approval.approvedAt)}.</p>`,
-    `<p>Independent reviewer (compared with reporter) · ${independent}. ` +
-      `<code>independentReviewer=${approval.independentReviewer ?? 'unknown'}</code>. ` +
-      (independent === 'yes' ? '' : 'Independent review is recommended. ') + 'This check is advisory.</p>',
+    `<p>Approved by ${approval.accountId ? user(approval.accountId) : 'unknown'} · ${esc(approvalTime(approval.approvedAt))}.</p>`,
+    `<p>Independent reviewer · ${independent}. ${REVIEW_TEXT[independent]} This check is advisory.</p>`,
     `<p>Rule set ${esc(analysis.ruleset)} · Fingerprint <code>${esc(analysis.fingerprint)}</code>.</p>`,
     approval.supersedes ? `<p>Supersedes fingerprint <code>${esc(approval.supersedes)}</code>.</p>` : '',
     '<h2>Teamwork Graph</h2>',
     `<p>${esc(context)}</p>`,
+    analysis.deployment?.warning ? `<p><strong>${esc(analysis.deployment.warning)}</strong></p>` : '',
+    deploymentNote ? `<p>${esc(deploymentNote)}</p>` : '',
+    ...(analysis.deployment?.deployments ?? []).map((d) =>
+      `<p>${link(d.url, d.name)} · ${esc(d.environment || 'Unknown environment')} · ${esc(d.state)} · ${esc(d.keys.join(', '))}</p>`),
+    ...groups.map((team) => `<p>${esc(team.name)} · ${esc(countLabel(team.items, 'affected item'))}</p>`),
+    more ? `<p>${esc(more)}</p>` : '',
+    teamNote ? `<p>${esc(teamNote)}</p>` : '',
+    visibility ? `<p>${esc(visibility)}</p>` : '',
     '<h2>Summary</h2>',
-    `<p>${s.definite} of ${s.total} items are definitely affected. ${s.conditional} depend on a reviewed item changing. Safety-relevant · ${s.safetyRelevant ? 'yes' : 'no'}.</p>`,
+    `<p>${countLabel(s.total, 'downstream item')} · ${s.definite} definitely affected · ${s.conditional} conditional. Safety-relevant · ${s.safetyRelevant ? 'yes' : 'no'}.</p>`,
     '<h2>Definitely affected</h2>',
     table(definite),
     '<h2>Affected only if a reviewed item changes</h2>',

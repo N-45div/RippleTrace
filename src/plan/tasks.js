@@ -10,6 +10,10 @@ export const PENDING_PROPERTY = 'rippletrace.pending';
  */
 export const targetFor = (item) => ({ itemKey: item.key, action: item.action, itemType: item.type });
 
+/** Match by affected item key. A previous approval takes priority, followed
+ * by children recovered after a partial create. Only uncovered items need
+ * new sub-tasks. Keep older tasks even if the impact has since narrowed.
+ */
 export function remainingTasks(analysis, previous, children) {
   const planned = new Map((previous?.tasks ?? []).map((task) => [task.itemKey, task]));
   const recovered = [];
@@ -46,8 +50,9 @@ export async function createBatches(items, create, checkpoint) {
   return created;
 }
 
-// Leave room for the Confluence link and bounded warnings in Jira's 32 KiB
-// property. Estimate using long task keys before issuing any create request.
+/** Estimate UTF-8 bytes with long task keys before creating any sub-tasks.
+ * Leave room in Jira's 32 KiB property for the record URL and warnings.
+ */
 export function checkPlanSize(plan, todo) {
   const tasks = [...plan.tasks, ...todo.map((item) => ({ key: 'ABCDEFGHIJ-999999999999', ...targetFor(item) }))];
   if (Buffer.byteLength(JSON.stringify({ ...plan, tasks }), 'utf8') > 30 * 1024) {

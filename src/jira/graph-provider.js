@@ -199,10 +199,10 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
      * Confluence page ids (digits) are asked about. Answers the number of
      * pages that got an owner.
      */
-    async enrichPageOwners(fetchPageOwners) {
+    async enrichPageOwners(fetchPageOwners, affectedKeys) {
       const pages = [...remotes.values()]
         .map((r) => r.node)
-        .filter((n) => n.type === T.DESIGN_PAGE && !n.owner && /^page:\d+$/.test(n.key));
+        .filter((n) => n.type === T.DESIGN_PAGE && (!affectedKeys || affectedKeys.has(n.key)) && !n.owner && /^page:\d+$/.test(n.key));
       let enriched = 0;
       for (let i = 0; i < pages.length; i += CONCURRENCY) {
         await Promise.all(
@@ -216,6 +216,11 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
         );
       }
       return enriched;
+    },
+
+    // Teamwork Graph builds work item ARIs from Jira IDs, never browse keys.
+    issueId(key) {
+      return issues.get(key)?.id;
     },
 
     async getNode(key) {

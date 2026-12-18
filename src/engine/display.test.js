@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { displayItems, labelOf } from './display.js';
+import { displayItems, labelOf, provenance } from './display.js';
 import { computeImpact } from './impact.js';
 import { createMemoryProvider } from './memory-provider.js';
 import { DEMO_GRAPH } from '../demo/insulin-pump.js';
@@ -15,8 +15,19 @@ test('link chains and new metadata do not change the pre-upgrade demo hash', asy
   const hazard = displayed.impacted.find((item) => item.key === 'HAZ-1');
   assert.deepEqual(hazard.trail, ['CR-1 changes SRS-1', 'SRS-1 implements RC-1', 'RC-1 mitigates HAZ-1']);
   assert.equal(hazard.trailUrls.at(-1), 'https://example.org/HAZ-1');
+  assert.deepEqual(hazard.trailLabels, ['SRS-1', 'RC-1', 'HAZ-1']);
   assert.equal(hazard.path, undefined);
   assert.deepEqual(displayed.changed[0].trail, ['CR-1 changes SRS-1']);
+});
+
+test('the footer counts Graph results separately from PR-182 and PR-190 in the demo', async () => {
+  const result = await computeImpact('CR-1', createMemoryProvider(DEMO_GRAPH));
+  assert.deepEqual(result.impacted.filter((i) => i.type === 'pullRequest').map((i) => i.key).sort(), ['PR-182', 'PR-190']);
+  result.stats = { workItemsRead: 14, ms: 7, teamworkGraph: { queries: 4, pullRequests: 0, pageOwners: 1, failed: 0 } };
+  assert.match(provenance(result), /Teamwork Graph found 0 pull requests and 1 page owner \(4 queries\)\. These counts exclude Jira remote links\./);
+  result.stats.teamworkGraph = { queries: 1, pullRequests: 1, pageOwners: 0, failed: 1 };
+  assert.match(provenance(result), /1 pull request and 0 page owners \(1 query, 1 incomplete or failed\)/);
+  assert.doesNotMatch(provenance({ ...result, stats: { workItemsRead: 1, ms: 3 } }), /Teamwork Graph/);
 });
 
 test('graph PRs and pages are named by title throughout the trace', async () => {
@@ -30,6 +41,7 @@ test('graph PRs and pages are named by title throughout the trace', async () => 
   };
   const { impacted } = displayItems(await computeImpact('RQ-1', createMemoryProvider(graph)));
   assert.deepEqual(impacted.map((i) => i.trail[0]), ['RQ-1 is implemented in code by Fix', 'RQ-1 is documented in page "Design"']);
+  assert.deepEqual(impacted.map((i) => i.trailLabels[0]), ['Fix', 'page "Design"']);
   assert.equal(labelOf({ type: 'designPage' }), 'a design page');
   assert.equal(labelOf({ type: 'pullRequest', key: 'pr:ari' }), 'a pull request');
 });

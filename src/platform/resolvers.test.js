@@ -1,0 +1,112 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { NODES } from '../demo/insulin-pump.js';
+import { DEMO_LABEL, ISSUE_TYPES } from '../jira/schema.js';
+import { summaryFor } from '../setup/plan.js';
+
+// Use the installed resolver to exercise the same invocation boundary as the
+// panel. Node's native ESM loader needs the CommonJS default export unwrapped.
+// Only the Forge transport is fake. There is no network or app identity here.
+const resolverUrl = import.meta.resolve('@forge/resolver');
+const modules = new Map([
+  ['@forge/resolver', `import pkg from '${resolverUrl}'; export default pkg.default;`],
+  ['@forge/api', 'export const route = String.raw, user = {}; export default { asUser: () => user };'],
+]);
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    if (!modules.has(specifier)) return next(specifier, context);
+    return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(modules.get(specifier)) };
+  },
+});
+const { handler } = await import('../index.js');
+const { user } = await import('@forge/api');
+hooks.deregister();
+
+test('approval failures log only the issue key and the error message', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const answer = await handler({
+    call: { functionKey: 'approvePlan', payload: { siteUrl: 'invalid', spaceKey: 'PRIVATE' } },
+    context: { extension: { issue: { key: 'AA-1' } } },
+  }, { principal: { accountId: 'person' } });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.error, 'The page did not send a valid site URL.');
+  assert.deepEqual(log.mock.calls.map((call) => call.arguments), [[{ issueKey: 'AA-1', message: answer.error }]]);
+});
+
+// Let subsequent searches see newly created issues. Only the last two
+// demo items are missing at the start, including on an interrupted setup.
+function demoSite({ partial = false } = {}) {
+  const items = NODES.filter((node) => ISSUE_TYPES[node.type]);
+  const existing = items.slice(0, -2).map((node, index) => ({
+    key: 'AA-' + (index + 1), fields: { summary: summaryFor(node), labels: [DEMO_LABEL] },
+  }));
+  const batches = [];
+  const assignments = [];
+  let nextId = 100;
+  const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
+  user.requestJira = async (path, { method, body }) => {
+    if (path.endsWith('/project/AA')) return reply({ id: '1', key: 'AA', style: 'classic' });
+    if (path.endsWith('/issuetype')) return reply(Object.values(ISSUE_TYPES).map(({ name }, i) => ({ name, id: String(i) })));
+    if (path.endsWith('/search/jql')) return reply({ issues: existing });
+    if (path.endsWith('/issue/bulk')) {
+      const { issueUpdates } = JSON.parse(body);
+      batches.push(issueUpdates);
+      const failed = partial && batches.length === 1;
+      const errors = failed ? [{ failedElementNumber: 0, elementErrors: { errorMessages: ['Missing field'] } }] : [];
+      const successes = failed ? issueUpdates.slice(1) : issueUpdates;
+      const issues = successes.map(({ fields }) => ({ key: 'AA-' + nextId++, fields }));
+      existing.push(...issues);
+      return reply({ issues, errors }, 201);
+    }
+    if (path.endsWith('/assignee')) {
+      assignments.push({ method, path, data: JSON.parse(body) });
+      return path.includes('/AA-100/') ? reply({}, 403) : new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected request ${path}`);
+  };
+  const setup = (accountId) => handler({
+    call: { functionKey: 'setupStep', payload: { step: 'items', projectKey: 'AA', accountId: 'untrusted' } },
+    context: {},
+  }, { principal: { accountId } });
+  return { setup, batches, assignments };
+}
+
+test('demo setup tries only new keys as the signed-in person and tolerates denied assignment', async () => {
+  const { setup, batches, assignments } = demoSite();
+  const result = await setup('runner');
+  assert.equal(result.ok, true);
+  assert.equal(batches[0].length, 2);
+  assert.ok(batches[0].every(({ fields }) => !fields.assignee));
+  assert.deepEqual(assignments, ['AA-100', 'AA-101'].map((key) => ({
+    method: 'PUT', path: `/rest/api/3/issue/${key}/assignee`, data: { accountId: 'runner' },
+  })));
+  assert.match(result.summary, /1 of 2 assigned to you/);
+  assert.equal((await setup('another-runner')).summary, 'All work items exist');
+  assert.equal(batches.length, 1);
+  assert.equal(assignments.length, 2);
+});
+
+test('demo setup keeps Jira defaults when the signed-in account is unavailable', async () => {
+  const { setup, assignments } = demoSite();
+  const result = await setup();
+  assert.equal(result.ok, true);
+  assert.match(result.summary, /Jira defaults/);
+  assert.deepEqual(assignments, []);
+});
+
+test('after partial demo creation the next runner only gets the item still missing', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { setup, assignments, batches } = demoSite({ partial: true });
+  const first = await setup('first');
+  assert.equal(first.ok, false);
+  assert.match(first.error, /Missing field/);
+  const retry = await setup('second');
+  assert.equal(retry.ok, true);
+  assert.match(retry.summary, /Created 1 work item · 1 of 1 assigned to you/);
+  assert.deepEqual(batches[1], [batches[0][0]]);
+  assert.deepEqual(assignments.map(({ path, data }) => [path, data.accountId]), [
+    ['/rest/api/3/issue/AA-100/assignee', 'first'],
+    ['/rest/api/3/issue/AA-101/assignee', 'second'],
+  ]);
+});

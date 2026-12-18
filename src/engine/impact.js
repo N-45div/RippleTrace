@@ -93,7 +93,7 @@ export async function computeImpact(rootKey, provider, options = {}) {
     root: summarizeNode(root),
     changed,
     impacted,
-    summary: summarize(impacted),
+    summary: summarize(impacted, changed),
     fingerprint: fingerprint(root.key, items),
   };
 }
@@ -167,7 +167,12 @@ function pathString(path) {
   return path.map((s) => `${s.from}>${s.kind}:${s.dir}>${s.to}`).join('|');
 }
 
-function summarize(impacted) {
+/**
+ * Count only downstream work. A control being changed is safety-relevant
+ * in its own right, even when no linked hazard requires a separate task.
+ * The same rule applies after page owners are filled in by Teamwork Graph.
+ */
+export function summarize(impacted, changed) {
   const byAction = {};
   for (const id of Object.keys(ACTIONS)) byAction[id] = { definite: 0, conditional: 0 };
   const owners = new Map();
@@ -185,13 +190,15 @@ function summarize(impacted) {
     definite: impacted.filter((i) => !i.conditional).length,
     conditional: impacted.filter((i) => i.conditional).length,
     byAction,
-    safetyRelevant: impacted.some((i) => i.action === 'SAFETY' && !i.conditional),
+    safetyRelevant: byAction.SAFETY.definite > 0 || changed.some((item) => item.type === NODE_TYPES.RISK_CONTROL),
     owners: [...owners.values()].sort((a, b) => b.items - a.items || naturalCompare(a.displayName ?? a.accountId, b.displayName ?? b.accountId)),
   };
 }
 
-// A short, stable hash of everything the analysis decided. Re-running the
-// analysis on an unchanged graph must reproduce it; an auditor can check that.
+/** Hash the decisions and typed paths in a stable order. Exclude summary
+ * flags, titles, ownership and other display details so refreshing those
+ * fields does not invalidate an approval on an unchanged graph.
+ */
 function fingerprint(rootKey, items) {
   const canonical = [...items]
     .sort((a, b) => naturalCompare(a.key, b.key))

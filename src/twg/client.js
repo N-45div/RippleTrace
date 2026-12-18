@@ -14,7 +14,8 @@ import api from '@forge/api';
 export const PAGE_SIZE = 25;
 const OP_PREFIX = 'rippletrace_';
 const TRANSIENT = /RATE_LIMIT|THROTTL|429|502|503|504|timeout/i;
-const MAX_RETRIES = 3;
+// Keep the backoff short enough to leave room for Jira approval writes.
+const MAX_RETRIES = 1;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -73,8 +74,17 @@ export async function twgQueryAll(opName, queryText, variables, field, maxPages 
     if (!r.ok) return { ok: nodes.length > 0, nodes, complete: false, error: r.error };
     const conn = r.data?.[field];
     if (!conn || !Array.isArray(conn.edges)) return { ok: false, nodes, complete: false, error: 'no-connection' };
-    for (const edge of conn.edges) if (edge?.node) nodes.push(edge.node);
-    if (!conn.pageInfo?.hasNextPage || !conn.pageInfo?.endCursor) return { ok: true, nodes, complete: true };
+    // The queries request pageInfo explicitly. If it or a node is missing,
+    // keep the evidence we did receive without calling it a complete read.
+    const pageNodes = conn.edges.map((edge) => edge?.node).filter(Boolean);
+    nodes.push(...pageNodes);
+    if (pageNodes.length !== conn.edges.length || typeof conn.pageInfo?.hasNextPage !== 'boolean') {
+      return { ok: true, nodes, complete: false, error: 'incomplete-page' };
+    }
+    if (!conn.pageInfo.hasNextPage) return { ok: true, nodes, complete: true };
+    // An advertised next page without a cursor is incomplete, even when
+    // the current page contains no results.
+    if (!conn.pageInfo.endCursor) return { ok: true, nodes, complete: false, error: 'missing-cursor' };
     after = conn.pageInfo.endCursor;
   }
   return { ok: true, nodes, complete: false, error: 'stopped-after-max-pages' };
@@ -83,7 +93,7 @@ export async function twgQueryAll(opName, queryText, variables, field, maxPages 
 export const QUERIES = Object.freeze({
   linkedPullRequests: `query OP($id: ID!, $first: Int, $after: String) {
     jiraWorkItemLinkedExternalPullRequests(id: $id, first: $first, after: $after) {
-      edges { node { __typename ... on ExternalPullRequest { id displayId displayName title url status lastUpdatedAt author { name ... on AtlassianUser { accountId } } } } }
+      edges { node { __typename ... on ExternalPullRequest { id displayId displayName title url status author { name ... on AtlassianUser { accountId } } } } }
       pageInfo { hasNextPage endCursor }
     }
   }`,
@@ -104,12 +114,6 @@ export const QUERIES = Object.freeze({
   userTeams: `query OP($userId: ID!, $first: Int, $after: String) {
     atlassianUserInTeams(userId: $userId, first: $first, after: $after) {
       edges { node { __typename ... on AtlassianTeam { id displayName } } }
-      pageInfo { hasNextPage endCursor }
-    }
-  }`,
-  assignedWork: `query OP($userId: ID!, $first: Int, $after: String) {
-    atlassianUserAssignedJiraWorkItems(userId: $userId, first: $first, after: $after) {
-      edges { node { __typename ... on JiraWorkItem { id } } }
       pageInfo { hasNextPage endCursor }
     }
   }`,

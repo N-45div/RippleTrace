@@ -5,6 +5,7 @@
 // (read-only, no compliance claims). Pure functions: unit tested.
 
 import { NODE_TYPES } from '../engine/model.js';
+import { labelOf } from '../engine/display.js';
 
 // Rovo item references look like Jira keys (AUR-5) or demo keys (SRS-1, SDD-4.2).
 // Strict, so a hallucinated input can never inject text into JQL.
@@ -35,6 +36,10 @@ const NOTE =
 // already start with their number. For them the title is the reference.
 const NOT_WORK_ITEMS = new Set([NODE_TYPES.DESIGN_PAGE, NODE_TYPES.PULL_REQUEST]);
 
+/** Give Rovo the engine's decision and reason together. When an item is
+ * conditional, include which review must result in a change before acting.
+ * Fields left undefined drop out of the JSON returned to the agent.
+ */
 function itemLine(item) {
   return {
     item: NOT_WORK_ITEMS.has(item.type) ? undefined : item.key,
@@ -60,7 +65,8 @@ export function formatAnalysis(analysis, plan) {
   const s = analysis.summary;
   return {
     change: `${analysis.root.key}: ${analysis.root.title}`,
-    summary: `${s.total} items affected: ${s.definite} definitely, ${s.conditional} only if a reviewed item changes. Safety-relevant: ${s.safetyRelevant ? 'yes' : 'no'}.`,
+    changedRiskControls: analysis.changed.filter((item) => item.type === NODE_TYPES.RISK_CONTROL).map((item) => item.key),
+    summary: `${s.total} downstream item${s.total === 1 ? '' : 's'} affected · ${s.definite} definitely, ${s.conditional} only if a reviewed item changes. Safety-relevant: ${s.safetyRelevant ? 'yes' : 'no'}.`,
     definitelyAffected: analysis.impacted.filter((i) => !i.conditional).map(itemLine),
     affectedOnlyIf: analysis.impacted.filter((i) => i.conditional).map(itemLine),
     fingerprint: analysis.fingerprint,
@@ -118,5 +124,28 @@ export function formatGaps(result) {
     gaps: result.gaps.map((g) => ({ item: g.key, title: g.title, type: g.typeLabel, gap: g.label })),
     suspectTests: (result.suspectTests ?? []).map((t) => ({ item: t.key, title: t.title, outstanding: t.labelOnly ? 'unknown' : t.outstanding })),
     note: 'Gaps are links an auditor would expect but that do not exist yet. Read-only scan by Ripple Trace.',
+  };
+}
+
+/** Explain the existing decision without asking a language model to infer
+ * readiness from progress or fingerprint drift. Resolve non-Jira keys before
+ * returning missing items to Rovo or an MCP client.
+ */
+export function formatClosure(analysis, decision) {
+  const change = analysis.root.key;
+  if (analysis.root.type !== NODE_TYPES.CHANGE_REQUEST) {
+    return { change, applicable: false, result: 'The closure gate applies only to Change Requests.' };
+  }
+  const missing = new Set(decision.uncovered);
+  return {
+    change,
+    applicable: true,
+    ready: decision.ready,
+    tasks: decision.tasks,
+    done: decision.done,
+    blockers: decision.reasons,
+    uncovered: analysis.impacted.filter((item) => missing.has(item.key)).map(labelOf),
+    openTasks: decision.openTasks,
+    note: 'Read-only preview based on work visible to you. Jira checks the configured workflow again at transition time.',
   };
 }
