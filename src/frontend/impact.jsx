@@ -141,6 +141,9 @@ function DeploymentNotice({ deployment }) {
   );
 }
 
+/** Count downstream items separately from the changed roots. The safety
+ * warning can apply to a changed control even when the item table is empty.
+ */
 export function ImpactSummary({ result }) {
   const { summary, impacted, changed } = result;
   const changedKeys = changed.map((c) => c.key).join(', ');
@@ -148,7 +151,7 @@ export function ImpactSummary({ result }) {
     <Stack space="space.200">
       <Stack space="space.050">
         <Heading as="h3">
-          {summary.total === 0 ? 'No ripple found' : `Ripples to ${summary.total} item${summary.total === 1 ? '' : 's'}`}
+          {summary.total === 0 ? 'No additional affected items found' : `Ripples to ${summary.total} item${summary.total === 1 ? '' : 's'}`}
         </Heading>
         <Text>
           {/* For a change request, name it as well as what it changes: on CR-1 the
@@ -162,7 +165,7 @@ export function ImpactSummary({ result }) {
       {summary.safetyRelevant && (
         <SectionMessage appearance="warning" title="Safety-relevant change">
           <Text>
-            Re-assess affected risk controls and hazards before release. Ripple Trace supports evidence for IEC 62304 §7.4 and §8.2 change control.
+            Review the safety impact of this change before release. Ripple Trace supports evidence for IEC 62304 §7.4 and §8.2 change control.
           </Text>
         </SectionMessage>
       )}

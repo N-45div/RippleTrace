@@ -51,6 +51,36 @@ test('a change that touches a risk control is safety-relevant', async () => {
   assert.equal(result.summary.conditional, 3);
 });
 
+// These fingerprints and decisions predate the warning fix. A directly
+// changed control has no SAFETY action of its own, even in a what-if run.
+const isolatedControl = {
+  nodes: [{ key: 'CR-1', type: 'changeRequest' }, { key: 'RC-1', type: 'riskControl' }],
+  edges: [{ from: 'CR-1', kind: 'changes', to: 'RC-1' }],
+};
+for (const [key, fingerprint] of [
+  ['CR-1', '48efaf2aa229bbb35655cf73b6686574cd0adbd9dde90327c55df6611ed89a7f'],
+  ['RC-1', '8c26caa33782dc219104c2042e69b185058d926c64247c342c0ab65defefb0ba'],
+]) {
+  test(`${key} flags a changed control without a hazard and preserves the original decisions and hash`, async () => {
+    const result = await computeImpact(key, createMemoryProvider(isolatedControl));
+    assert.equal(result.fingerprint, fingerprint);
+    assert.deepEqual(result.changed.map((i) => [i.key, i.action]), [['RC-1', 'CHANGED']]);
+    assert.deepEqual(result.impacted, []);
+    assert.equal(result.summary.total, 0);
+    assert.equal(result.summary.safetyRelevant, true);
+  });
+}
+
+test('a conditional safety action alone does not raise the safety warning', async () => {
+  const graph = {
+    nodes: [{ key: 'REQ-1', type: 'requirement' }, { key: 'REQ-2', type: 'requirement' }, { key: 'RC-1', type: 'riskControl' }],
+    edges: [{ from: 'REQ-2', kind: 'derives', to: 'REQ-1' }, { from: 'REQ-2', kind: 'implements', to: 'RC-1' }],
+  };
+  const result = await computeImpact('REQ-1', createMemoryProvider(graph));
+  assert.equal(result.summary.byAction.SAFETY.conditional, 1);
+  assert.equal(result.summary.safetyRelevant, false);
+});
+
 test('conditional items name the item they depend on', async () => {
   const items = byKey(await computeImpact('CR-1', demo()));
   assert.equal(items['TC-11'].via, 'SRS-10');

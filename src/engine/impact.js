@@ -93,7 +93,7 @@ export async function computeImpact(rootKey, provider, options = {}) {
     root: summarizeNode(root),
     changed,
     impacted,
-    summary: summarize(impacted),
+    summary: summarize(impacted, changed),
     fingerprint: fingerprint(root.key, items),
   };
 }
@@ -167,7 +167,12 @@ function pathString(path) {
   return path.map((s) => `${s.from}>${s.kind}:${s.dir}>${s.to}`).join('|');
 }
 
-export function summarize(impacted) {
+/**
+ * Count only downstream work. A control being changed is safety-relevant
+ * in its own right, even when no linked hazard requires a separate task.
+ * The same rule applies after page owners are filled in by Teamwork Graph.
+ */
+export function summarize(impacted, changed) {
   const byAction = {};
   for (const id of Object.keys(ACTIONS)) byAction[id] = { definite: 0, conditional: 0 };
   const owners = new Map();
@@ -185,7 +190,7 @@ export function summarize(impacted) {
     definite: impacted.filter((i) => !i.conditional).length,
     conditional: impacted.filter((i) => i.conditional).length,
     byAction,
-    safetyRelevant: impacted.some((i) => i.action === 'SAFETY' && !i.conditional),
+    safetyRelevant: byAction.SAFETY.definite > 0 || changed.some((item) => item.type === NODE_TYPES.RISK_CONTROL),
     owners: [...owners.values()].sort((a, b) => b.items - a.items || naturalCompare(a.displayName ?? a.accountId, b.displayName ?? b.accountId)),
   };
 }

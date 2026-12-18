@@ -76,7 +76,7 @@ The [rules](src/engine/rules.js) use typed, directional links. Read the middle c
 | Requirement | is documented in → Design Document | Re-review | No |
 | Requirement | is implemented in code by → Pull Request | Code review | No |
 
-The breadth-first walk stops after four hops. Descendants reached through a propagating review are conditional on that reviewed item changing. A definite path wins over a conditional path. Remaining ties use action strength (Changed, Safety re-assessment, Re-verify, Code review, Re-review), then shortest path, then lexical path order. A definite safety re-assessment raises the safety warning.
+The breadth-first walk stops after four hops. Descendants reached through a propagating review are conditional on that reviewed item changing. A definite path wins over a conditional path. Remaining ties use action strength (Changed, Safety re-assessment, Re-verify, Code review, Re-review), then shortest path, then lexical path order. The safety warning appears when a risk control changes directly (including a What-if analysis of the control itself) or any item definitely requires safety re-assessment.
 
 The SHA-256 fingerprint includes the ruleset version, root key and sorted decisions (item key, action, conditional flag, dependency and typed link path). Titles, owners, statuses, labels, teams and deployment metadata are excluded. A different set of visible links or PRs can produce a different fingerprint. A drift banner compares the saved task targets with today's definite task targets. Paths or conditional scope can change even when both lists match.
 

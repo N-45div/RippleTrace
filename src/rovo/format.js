@@ -61,7 +61,8 @@ export function formatAnalysis(analysis, plan) {
   const s = analysis.summary;
   return {
     change: `${analysis.root.key}: ${analysis.root.title}`,
-    summary: `${s.total} items affected: ${s.definite} definitely, ${s.conditional} only if a reviewed item changes. Safety-relevant: ${s.safetyRelevant ? 'yes' : 'no'}.`,
+    changedRiskControls: analysis.changed.filter((item) => item.type === NODE_TYPES.RISK_CONTROL).map((item) => item.key),
+    summary: `${s.total} downstream item${s.total === 1 ? '' : 's'} affected · ${s.definite} definitely, ${s.conditional} only if a reviewed item changes. Safety-relevant: ${s.safetyRelevant ? 'yes' : 'no'}.`,
     definitelyAffected: analysis.impacted.filter((i) => !i.conditional).map(itemLine),
     affectedOnlyIf: analysis.impacted.filter((i) => i.conditional).map(itemLine),
     fingerprint: analysis.fingerprint,

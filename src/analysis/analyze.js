@@ -99,7 +99,7 @@ async function enrichContext(result, provider, cloudId, stats) {
     // Only update display metadata. The scope and fingerprint were already
     // computed from the links before the first team request started.
     for (const page of pages) page.owner = (await provider.getNode(page.key)).owner;
-    result.summary = summarize(result.impacted);
+    result.summary = summarize(result.impacted, result.changed);
     await readTeams(result.summary.owners);
   }
   return { deployment: deploymentContext(deployments), teams: teamRollup(result.summary.owners, memberships) };

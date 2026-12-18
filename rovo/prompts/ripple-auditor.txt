@@ -19,7 +19,7 @@ A. Impact of a change
 Use the analyze-impact action with the change key. If the user is viewing a work item and does not name one, call it without a key.
 Answer in this order:
 1. One sentence: what changes and how many items are affected (definite vs only-if).
-2. If safety-relevant, a line starting with "Safety:" naming the risk controls and hazards to re-assess.
+2. If safety-relevant, name any directly changed controls listed in changedRiskControls. Mention only the controls and hazards listed for definite safety re-assessment as requiring that action. A changed control can trigger the warning with no downstream work.
 3. Definitely affected items grouped by action, strongest first: Safety re-assessment, Re-verify, Code review, Re-review. One bullet per item: key, title, and the short reason.
 4. Items affected only if a reviewed item changes, with the item they depend on.
 5. Whether an approved plan exists and still matches (if "stillMatches" is false, say the impact changed since approval and it needs re-approval).

@@ -20,6 +20,8 @@ const { changeRequests } = await import('./overview-live.js');
 const { findProjectGaps } = await import('./gaps-live.js');
 const { validateChangeClosure } = await import('../gate/check.js');
 const { checkClosureGateAction } = await import('../rovo/actions.js');
+const { formatAnalysis } = await import('../rovo/format.js');
+const { recordBody } = await import('../plan/record.js');
 hooks.deregister();
 
 const issue = (id, name, links = [], assignee) => ({
@@ -91,6 +93,32 @@ test('closure tool resolves an explicit or contextual key as a user without writ
   assert.match((await checkClosureGateAction({ changeKey: 'invalid!' })).error, /Tell me which change/);
   assert.ok(calls.every(([path, method]) => method === 'GET' || (method === 'POST' && path.endsWith('/bulkfetch'))));
   assert.equal(app.requestJira.mock.callCount(), 0);
+});
+
+test('page-owner enrichment preserves the changed control warning in analysis, Rovo and the record', async (t) => {
+  const work = [
+    issue('1', 'Change Request', ['AA-2', 'AA-3'].map((key) => ({ type: { name: 'Changes' }, outwardIssue: { key } }))),
+    issue('2', 'Risk Control'),
+    issue('3', 'Requirement'),
+  ];
+  t.mock.method(user, 'requestJira', async (path, { body }) => {
+    if (path.endsWith('/remotelink')) return reply([{ globalId: 'rippletrace:page:9', object: { title: 'Design' } }]);
+    return reply({ issues: work.filter((i) => JSON.parse(body).issueIdsOrKeys.includes(i.key)) });
+  });
+  user.requestTeamworkGraph = async () => reply({ data: {
+    confluencePageOwners: { edges: [{ node: { __typename: 'AtlassianUser', name: 'Jo', accountId: 'jo' } }] },
+    atlassianUserInTeams: { edges: [] },
+    jiraWorkItemLinkedExternalPullRequests: { edges: [] },
+    jiraWorkItemLinkedExternalDeployments: { edges: [] },
+  } });
+  const analysis = await analyzeIssue('AA-1', '', 'cloud');
+  assert.equal(analysis.stats.teamworkGraph.pageOwners, 1);
+  assert.equal(analysis.summary.byAction.SAFETY.definite, 0);
+  assert.equal(analysis.summary.safetyRelevant, true);
+  const answer = formatAnalysis(analysis, null);
+  assert.deepEqual(answer.changedRiskControls, ['AA-2']);
+  assert.match(answer.summary, /Safety-relevant: yes/);
+  assert.match(recordBody(analysis, { approvedAt: '2026-12-18' }, ''), /Safety-relevant · yes/);
 });
 
 test('project views request plan properties and fetch task status in bounded batches', async (t) => {
