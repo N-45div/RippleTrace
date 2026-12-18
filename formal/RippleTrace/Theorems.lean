@@ -210,8 +210,8 @@ theorem monotone (q : Query) (k : Key) (sub : es ⊆ fs) :
 /-- Edge lists with the same members give identical optional decisions at every key. -/
 theorem order_independent (q : Query) (same : ∀ e, e ∈ es ↔ e ∈ fs) (k : Key) :
     report q es k = report q fs k := by
-  have forward := (monotone q k (es := es) (fs := fs) (fun h => (same _).mp h)).1
-  have backward := (monotone q k (es := fs) (fs := es) (fun h => (same _).mpr h)).1
+  have forward := (monotone q k (es := es) (fs := fs) (fun e => (same e).mp)).1
+  have backward := (monotone q k (es := fs) (fs := es) (fun e => (same e).mpr)).1
   cases h : report q es k with
   | none =>
     cases h' : report q fs k with
@@ -226,5 +226,78 @@ theorem order_independent (q : Query) (same : ∀ e, e ∈ es ↔ e ∈ fs) (k :
     rw [h] at eq'
     cases eq'
     rw [eq, (ranking a b).2 cb ba]
+
+/-- No rule leads to a change request. A changed rule starts at one, reaches a
+requirement or risk control and permits propagation. -/
+theorem rule_targets {src dst : NodeType} {kind : EdgeKind} {r : Rule}
+    (h : rule src kind dir dst = some r) :
+    dst ≠ .changeRequest ∧
+      (r.action = .changed → src = .changeRequest ∧
+        (dst = .requirement ∨ dst = .riskControl) ∧ r.propagate = true) := by
+  unfold rule at h
+  split at h <;> cases h <;> simp
+
+/-- A changed visit is definite and propagating. It is the seed or a single
+step from a change request to a requirement or risk control. -/
+theorem changed_origin (walk : Walk q es n v) (changed : v.decision.action = .changed) :
+    v.propagate = true ∧ v.decision.conditional = false ∧
+    ((n = 0 ∧ v.key = q.root) ∨
+      (n = 1 ∧ q.kind q.root = .changeRequest ∧
+        (q.kind v.key = .requirement ∨ q.kind v.key = .riskControl))) := by
+  cases walk with
+  | start => exact ⟨rfl, rfl, Or.inl ⟨rfl, rfl⟩⟩
+  | step prior _ _ move =>
+    obtain ⟨_, _, row, rfl⟩ := follow_spec move
+    obtain ⟨src, dst, propagates⟩ := (rule_targets row).2 changed
+    cases prior with
+    | start => exact ⟨propagates, rfl, Or.inr ⟨rfl, src, dst⟩⟩
+    | step _ _ _ previous =>
+      obtain ⟨_, _, row', rfl⟩ := follow_spec previous
+      exact False.elim ((rule_targets row').1 src)
+
+/-- Within one more hop, a reported changed requirement gives its non-root
+implemented control a definite safety or changed report. With room for a second
+hop, every hazard mitigated by that control gets a definite safety report. -/
+theorem risk_control_escalates {req rc : Key} {c : Bool} {depth : Nat}
+    (reqType : q.kind req = .requirement)
+    (changed : report q es req = some ⟨c, .changed, depth⟩)
+    (rcType : q.kind rc = .riskControl) (impl : ⟨req, .implements, rc⟩ ∈ es)
+    (away : rc ≠ q.root) (room : depth + 1 ≤ q.maxDepth) :
+    (∃ a, report q es rc = some a ∧ a.conditional = false ∧
+      (a.action = .safety ∨ a.action = .changed)) ∧
+    (∀ h, q.kind h = .hazard → ⟨rc, .mitigates, h⟩ ∈ es → depth + 2 ≤ q.maxDepth →
+      ∃ a, report q es h = some a ∧ a.conditional = false ∧ a.action = .safety) := by
+  obtain ⟨n, p, walk, _⟩ := reported_candidate changed
+  obtain ⟨prop, definite, origin⟩ := changed_origin walk rfl
+  change p = true at prop
+  change c = false at definite
+  subst p
+  subst c
+  have control : Walk q es (n + 1) ⟨rc, ⟨false, .safety, depth + 1⟩, true⟩ := by
+    apply Walk.step (dir := .outgoing) walk room impl
+    simp [follow, Edge.origin, Edge.target, away, reqType, rcType, rule, Visit.arrive]
+  constructor
+  · exact definite_safety (depth := depth + 1) ⟨_, _, control, Or.inl (Nat.succ_pos _)⟩
+  intro h hType mitigates space
+  have notRoot : h ≠ q.root := by
+    intro eq
+    rw [eq] at hType
+    rcases origin with ⟨_, sameKey⟩ | ⟨_, request, _⟩
+    · change req = q.root at sameKey
+      rw [sameKey, hType] at reqType
+      contradiction
+    · rw [request] at hType
+      contradiction
+  have hazard : Walk q es (n + 2) ⟨h, ⟨false, .safety, depth + 2⟩, false⟩ := by
+    apply Walk.step (dir := .outgoing) control space mitigates
+    simp [follow, Edge.origin, Edge.target, notRoot, rcType, hType, rule, Visit.arrive]
+  have candidate : Candidate q es h ⟨false, .safety, depth + 2⟩ :=
+    ⟨_, _, hazard, Or.inl (Nat.succ_pos _)⟩
+  obtain ⟨a, eq, certain, act⟩ := definite_safety candidate
+  rcases act with safety | isChanged
+  · exact ⟨a, eq, certain, safety⟩
+  · obtain ⟨_, _, wh, _⟩ := reported_candidate eq
+    obtain ⟨_, _, fromChange⟩ := changed_origin wh isChanged
+    simp [notRoot, hType] at fromChange
 
 end RippleTrace

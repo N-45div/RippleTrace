@@ -19,6 +19,10 @@ namespace RippleTrace
 #print axioms monotone
 #print axioms order_independent
 
+#print axioms rule_targets
+#print axioms changed_origin
+#print axioms risk_control_escalates
+
 #print axioms gate_iff
 #print axioms no_plan
 #print axioms missing_status
