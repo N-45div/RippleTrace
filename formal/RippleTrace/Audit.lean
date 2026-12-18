@@ -1,8 +1,9 @@
+import RippleTrace.Gate
+
 namespace RippleTrace
 
-/-- Placeholder that proves the CI pipeline works. Replaced by the real theorems. -/
-theorem pipeline_works : 1 + 1 = 2 := rfl
-
-#print axioms pipeline_works
+#print axioms gate_iff
+#print axioms no_plan
+#print axioms missing_status
 
 end RippleTrace
