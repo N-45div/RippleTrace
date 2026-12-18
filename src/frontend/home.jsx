@@ -184,10 +184,13 @@ const GAP_HEAD = {
 /** "12 of 13 leaf requirements have a verifying test" with a bar. */
 function Coverage({ label, value }) {
   const ratio = value.total ? value.covered / value.total : 0;
+  // Use UI Kit's neutral fill for every partial bar and green for full
+  // coverage. The third appearance, inverse, is for contrasting surfaces.
+  const appearance = ratio === 1 ? 'success' : 'default';
   return (
     <Stack space="space.050">
       <Text>{`${label}: ${value.covered} of ${value.total}`}</Text>
-      {value.total > 0 && <ProgressBar value={ratio} appearance={ratio === 1 ? 'success' : 'default'} ariaLabel={label} />}
+      {value.total > 0 && <ProgressBar value={ratio} appearance={appearance} ariaLabel={label} />}
     </Stack>
   );
 }
