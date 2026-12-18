@@ -3,7 +3,8 @@
 import Resolver from '@forge/resolver';
 import { runSetupStep, listSetupProjects } from './setup/steps.js';
 import { analyzeIssue } from './analysis/analyze.js';
-import { approvePlan } from './plan/approve.js';
+import { approvePlan, recordDestination } from './plan/approve.js';
+import { reviewerDecision, reviewerStatus } from './plan/reviewer.js';
 import { readPlan } from './plan/store.js';
 import { findProjectGaps, listAnalysableItems } from './analysis/gaps-live.js';
 import { planProgress } from './plan/progress.js';
@@ -31,7 +32,12 @@ async function analysisWithPlan(key, siteUrl, cloudId) {
 resolver.define('analyzeIssue', async ({ payload, context }) => {
   try {
     const key = context.extension?.issue?.key;
-    return { ok: true, ...(await analysisWithPlan(key, payload?.siteUrl, context.cloudId)) };
+    const [result, destination] = await Promise.all([
+      analysisWithPlan(key, payload?.siteUrl, context.cloudId),
+      recordDestination(key.split('-')[0]),
+    ]);
+    const review = reviewerDecision(context.accountId, result.root.reporterAccountId);
+    return { ok: true, ...result, destination, reviewer: reviewerStatus(review), approvedReviewer: reviewerStatus(result.plan ?? {}) };
   } catch (error) {
     console.error('analyzeIssue failed', error);
     return { ok: false, error: String(error?.message ?? error) };
@@ -42,9 +48,12 @@ resolver.define('analyzeIssue', async ({ payload, context }) => {
 // The approver is the signed-in user from the invocation context.
 resolver.define('approvePlan', async ({ payload, context }) => {
   try {
-    return { ok: true, ...(await approvePlan(context.extension?.issue?.key, payload?.siteUrl, context.accountId, context.cloudId)) };
+    const result = await approvePlan(
+      context.extension?.issue?.key, payload?.siteUrl, context.accountId, context.cloudId, payload?.spaceKey, payload?.fingerprint
+    );
+    return { ok: true, ...result };
   } catch (error) {
-    console.error('approvePlan failed', error);
+    console.error('approvePlan failed', { issueKey: context.extension?.issue?.key });
     return { ok: false, error: String(error?.message ?? error) };
   }
 });

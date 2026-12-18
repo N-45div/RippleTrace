@@ -1,147 +1,214 @@
-// Approve a re-verification plan for a change request:
-//   1. re-run the analysis on the server (the browser's copy is never trusted)
-//   2. create a sub-task under the change request for each definitely affected
-//      item, linked to that item ("relates to")
-//   3. save the plan on the change request (issue property)
-//   4. write the Change Impact Analysis record to Confluence
-//
-// Re-running is safe. With an unchanged analysis nothing new is created (a
-// missing Confluence record is retried). If the impact has drifted since the
-// last approval, only newly affected items get tasks; existing tasks carry over.
+// Approval runs as the signed-in user. A plan is published only after all
+// required tasks exist. Subsequent best-effort work cannot invalidate it.
 import { route } from '@forge/api';
 import { jira, confluence, mapLimit } from '../platform/rest.js';
 import { siteOrigin } from '../platform/site.js';
 import { analyzeIssue } from '../analysis/analyze.js';
 import { designSpaceKey, ISSUE_TYPES } from '../jira/schema.js';
 import { readPlan, writePlan } from './store.js';
-import { PLAN_LABEL, taskItems, taskSummary, taskDescription, recordTitle, recordBody } from './record.js';
+import { PLAN_LABEL, taskSummary, taskDescription, recordTitle, recordBody } from './record.js';
+import { reviewerDecision } from './reviewer.js';
+import { chooseSpace } from './destination.js';
+import {
+  TASK_PROPERTY, PENDING_PROPERTY, remainingTasks,
+  targetFor, createBatches, checkPlanSize, followUps,
+} from './tasks.js';
 
-const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-[0-9]+$/;
 const CONCURRENCY = 5;
 
-/** The project's sub-task work type id. */
-async function subtaskTypeId(projectKey) {
-  const project = await jira('Read project', route`/rest/api/3/project/${projectKey}`);
-  const type = (project.issueTypes ?? []).find((t) => t.subtask);
-  if (!type) throw new Error(`Space ${projectKey} has no sub-task work type, so plan tasks cannot be created.`);
-  return { projectId: project.id, typeId: type.id };
-}
-
-/** Create sub-tasks for `items` under `parentKey`. Answers [{ key, itemKey, action }]. */
-async function createTasks(parentKey, items, analysis) {
-  if (!items.length) return [];
-  const { projectId, typeId } = await subtaskTypeId(parentKey.split('-')[0]);
-  const created = [];
-  for (let i = 0; i < items.length; i += 50) {
-    const chunk = items.slice(i, i + 50);
-    const res = await jira('Create plan tasks', route`/rest/api/3/issue/bulk`, {
-      method: 'POST',
-      body: {
-        issueUpdates: chunk.map((item) => ({
-          fields: {
-            project: { id: String(projectId) },
-            issuetype: { id: String(typeId) },
-            parent: { key: parentKey },
-            summary: taskSummary(item),
-            labels: [PLAN_LABEL],
-            description: taskDescription(item, analysis),
-          },
-        })),
-      },
+// An optional record failure should never prevent Jira approval. Resolve the
+// destination while the analysis is running, including for the modal preview.
+export async function recordDestination(projectKey) {
+  try {
+    return await chooseSpace(designSpaceKey(projectKey), projectKey, {
+      findDesign: async (key) =>
+        (await confluence('Find design space', route`/wiki/api/v2/spaces?keys=${key}&status=current`)).results?.[0],
+      listSpaces: async () =>
+        (await confluence('List spaces', route`/wiki/api/v2/spaces?status=current&limit=25`)).results ?? [],
+      operations: async (id) =>
+        (await confluence('Check page creation', route`/wiki/api/v2/spaces/${id}/operations`)).operations ?? [],
+      mapLimit,
     });
-    if (res.errors?.length) {
-      const first = res.errors[0];
-      const why = Object.values(first.elementErrors?.errors ?? {}).concat(first.elementErrors?.errorMessages ?? []);
-      throw new Error(`Could not create ${res.errors.length} plan task(s): ${why.join('; ') || 'unknown error'}`);
-    }
-    // With no errors, the answer lists the new items in request order.
-    res.issues.forEach((issue, index) =>
-      created.push({ key: issue.key, itemKey: chunk[index].key, action: chunk[index].action, itemType: chunk[index].type })
-    );
+  } catch (error) {
+    return { error: String(error.message).slice(0, 300) };
   }
-
-  // Link each task to the work item it is about, so the trace is clickable
-  // both ways. Best effort: a failed link does not undo the plan.
-  // Only real work items get a link. Choosing by type, not by key shape,
-  // matters: a demo pull request "PR-182" looks like a Jira key, and on a site
-  // with a project called PR the task would be linked to the wrong item.
-  await mapLimit(
-    created.filter((t) => ISSUE_TYPES[t.itemType] && ISSUE_KEY.test(t.itemKey)),
-    CONCURRENCY,
-    (task) =>
-      jira('Link plan task', route`/rest/api/3/issueLink`, {
-        method: 'POST',
-        body: { type: { name: 'Relates' }, inwardIssue: { key: task.key }, outwardIssue: { key: task.itemKey } },
-      }).catch((error) => console.warn(`Could not link ${task.key} to ${task.itemKey}`, error.message))
-  );
-  return created;
 }
 
-/** Write the audit record into the project's design space. Answers { id, title, url }. */
-async function writeRecord(projectKey, analysis, plan, site) {
-  const spaceKey = designSpaceKey(projectKey);
-  const space = (await confluence('Find design space', route`/wiki/api/v2/spaces?keys=${spaceKey}`)).results?.[0];
-  if (!space) throw new Error(`Confluence space ${spaceKey} does not exist. Run the demo setup or create it.`);
-
+async function writeRecord(analysis, plan, site, destination, confirmedSpace) {
+  if (destination.error) throw new Error(destination.error);
+  if (destination.key !== confirmedSpace) {
+    throw new Error('The proposed Confluence space changed. Review the destination and retry the record.');
+  }
+  const { id, key, fallback } = destination;
   const title = recordTitle(analysis, plan.approvedAt);
-  let page = (await confluence('Find record', route`/wiki/api/v2/pages?space-id=${space.id}&title=${title}`)).results?.[0];
+  // A timeout may have happened after the page was published. Reuse it.
+  let page = (await confluence('Find record', route`/wiki/api/v2/pages?space-id=${id}&title=${title}`)).results?.[0];
   if (!page) {
     page = await confluence('Create record', route`/wiki/api/v2/pages`, {
       method: 'POST',
       body: {
-        spaceId: space.id,
-        status: 'current',
-        title,
+        spaceId: id, status: 'current', title,
         body: { representation: 'storage', value: recordBody(analysis, plan, site) },
       },
     });
   }
-  return { id: page.id, title, url: `${site}/wiki${page._links?.webui ?? ''}` };
+  const url = `${site}/wiki${page._links?.webui ?? `/spaces/${key}/pages/${page.id}`}`;
+  return { id: page.id, title, url, spaceKey: key, fallback };
 }
 
-/**
- * Approve the plan for `issueKey` as `accountId`.
- * Answers { plan, created } where created says whether anything new was made.
+/** Direct reads avoid Jira search indexing lag after a partial bulk create.
+ * The child's property is written atomically with its creation. It survives
+ * even if the resolver was interrupted before it could save the parent plan.
  */
-export async function approvePlan(issueKey, siteUrl, accountId, cloudId) {
+async function recoverChildren(parentKey, plan) {
+  const parent = await jira('Read sub-tasks', route`/rest/api/3/issue/${parentKey}?fields=subtasks&properties=${PENDING_PROPERTY}`);
+  const known = new Set((plan?.tasks ?? []).map((task) => task.key));
+  const childKeys = (parent.fields.subtasks ?? []).map((task) => task.key);
+  const pending = parent.properties?.[PENDING_PROPERTY]?.keys ?? [];
+  const keys = [...new Set([...childKeys, ...pending])].filter((key) => !known.has(key));
+  const children = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const result = await jira('Recover plan tasks', route`/rest/api/3/issue/bulkfetch`, {
+      method: 'POST',
+      body: { issueIdsOrKeys: batch, fields: ['parent'], properties: [TASK_PROPERTY] },
+    });
+    if (result.issues?.length !== batch.length) {
+      throw new Error('Some existing sub-tasks could not be checked. Retry when they are visible to avoid duplicates.');
+    }
+    children.push(...result.issues.filter((issue) => issue.fields.parent?.key === parentKey));
+  }
+  return children;
+}
+
+async function createTasks(parentKey, project, todo, analysis, recovered) {
+  if (!todo.length) return [];
+  const type = project.issueTypes?.find((t) => t.subtask);
+  if (!type) throw new Error(`Space ${project.key} has no sub-task work type.`);
+
+  return createBatches(todo, (batch) => jira('Create plan tasks', route`/rest/api/3/issue/bulk`, {
+    method: 'POST',
+    body: {
+      issueUpdates: batch.map((item) => ({
+        // Keep Jira's default assignment at creation time. A user who can
+        // create tasks may lack permission to assign them to the owner.
+        fields: {
+          project: { id: String(project.id) },
+          issuetype: { id: String(type.id) },
+          parent: { key: parentKey },
+          summary: taskSummary(item),
+          labels: [PLAN_LABEL],
+          description: taskDescription(item, analysis),
+        },
+        properties: [{ key: TASK_PROPERTY, value: targetFor(item) }],
+      })),
+    },
+  }), (keys) => jira('Save partial task keys', route`/rest/api/3/issue/${parentKey}/properties/${PENDING_PROPERTY}`, {
+    method: 'PUT', body: { keys: [...recovered.map((task) => task.key), ...keys] },
+  }));
+}
+
+async function applyJob(job) {
+  if (job.kind === 'assign') {
+    return jira('Assign plan task', route`/rest/api/3/issue/${job.key}/assignee`, {
+      method: 'PUT', body: { accountId: job.accountId },
+    });
+  }
+  if (job.kind === 'label') {
+    // An additive edit preserves demo and customer labels. The gaps view
+    // derives current suspect status from unfinished re-verification tasks.
+    return jira('Mark test suspect', route`/rest/api/3/issue/${job.key}`, {
+      method: 'PUT', body: { update: { labels: [{ add: 'suspect' }] } },
+    });
+  }
+  return jira('Link plan task', route`/rest/api/3/issueLink`, {
+    method: 'POST',
+    body: { type: { name: 'Relates' }, inwardIssue: { key: job.key }, outwardIssue: { key: job.itemKey } },
+  });
+}
+
+async function finishTasks(analysis, fresh) {
+  // Demo PRs like PR-182 look like issue keys. Only link actual Jira types.
+  const jobs = followUps(analysis, fresh, (item) => Boolean(ISSUE_TYPES[item.type]));
+  const failed = await mapLimit(jobs, CONCURRENCY, (job) => applyJob(job).then(() => null, () => job));
+  const warnings = [];
+  const messages = {
+    assign: 'Owner assignment unavailable, Jira assignment retained',
+    link: 'Could not link tasks',
+    label: 'Could not add suspect label',
+  };
+  for (const [kind, message] of Object.entries(messages)) {
+    const keys = failed.filter((job) => job?.kind === kind).map((job) => job.key);
+    if (keys.length) warnings.push(`${message} (${keys.length}) · ${keys.slice(0, 5).join(', ')}`);
+  }
+  return warnings;
+}
+
+/** Log only phase names, issue keys, counts and elapsed milliseconds. */
+export async function approvePlan(issueKey, siteUrl, accountId, cloudId, confirmedSpace, reviewedFingerprint) {
   const site = siteOrigin(siteUrl);
-  const analysis = await analyzeIssue(issueKey, site, cloudId);
-  if (!analysis.supported) throw new Error(`${issueKey} is not a change request, requirement or risk control.`);
   const projectKey = issueKey.split('-')[0];
+  const start = Date.now();
+  const timed = async (phase, work, count = 0) => {
+    const began = Date.now();
+    try {
+      return await work();
+    } finally {
+      console.info(`APPROVAL ${phase}`, { issueKey, count, ms: Date.now() - began });
+    }
+  };
 
-  let plan = await readPlan(issueKey);
-  let created = false;
+  const [analysis, state, project, destination] = await timed('read', () => Promise.all([
+    analyzeIssue(issueKey, site, cloudId),
+    readPlan(issueKey).then(async (previous) => ({ previous, children: await recoverChildren(issueKey, previous) })),
+    jira('Read project', route`/rest/api/3/project/${projectKey}`),
+    recordDestination(projectKey),
+  ]));
+  if (!analysis.supported) throw new Error(`${issueKey} cannot start an impact analysis.`);
+  if (reviewedFingerprint && analysis.fingerprint !== reviewedFingerprint) {
+    throw new Error('The impact changed while the panel was open. Select Re-run and review the new scope.');
+  }
 
-  if (!plan || plan.fingerprint !== analysis.fingerprint) {
-    // Keep tasks from an earlier approval; create tasks only for new items.
-    const earlier = new Map((plan?.tasks ?? []).map((t) => [t.itemKey, t]));
-    const todo = taskItems(analysis).filter((item) => !earlier.has(item.key));
-    const fresh = await createTasks(issueKey, todo, analysis);
+  const { previous, children } = state;
+  let plan = previous;
+  const changed = !previous || previous.fingerprint !== analysis.fingerprint;
+  let fresh = [];
+  if (changed) {
+    const { earlier, recovered, todo } = remainingTasks(analysis, previous, children);
+    const { total, definite, conditional } = analysis.summary;
     plan = {
-      fingerprint: analysis.fingerprint,
-      ruleset: analysis.ruleset,
-      accountId,
+      fingerprint: analysis.fingerprint, ruleset: analysis.ruleset, accountId,
+      ...reviewerDecision(accountId, analysis.root.reporterAccountId),
       approvedAt: new Date().toISOString(),
-      tasks: [...earlier.values(), ...fresh],
-      summary: { total: analysis.summary.total, definite: analysis.summary.definite, conditional: analysis.summary.conditional },
-      supersedes: plan?.fingerprint ?? null,
+      tasks: [...earlier, ...recovered],
+      summary: { total, definite, conditional },
+      supersedes: previous?.fingerprint ?? null,
       record: null,
     };
-    // Save before writing the record, so a retry never duplicates tasks.
-    await writePlan(issueKey, plan);
-    created = true;
+    checkPlanSize(plan, todo);
+    const created = await timed('create', () => createTasks(issueKey, project, todo, analysis, recovered), todo.length);
+    plan.tasks.push(...created);
+    fresh = [...recovered, ...created];
+    // This checkpoint precedes all optional writes. A later timeout should
+    // offer a record retry without ever re-creating these tasks.
+    await timed('save', () => writePlan(issueKey, plan), plan.tasks.length);
   }
 
-  if (!plan.record) {
-    try {
-      plan.record = await writeRecord(projectKey, analysis, plan, site);
+  const needsRecord = !plan.record;
+  if (needsRecord) {
+    const [warnings, record] = await Promise.all([
+      changed ? timed('tasks', () => finishTasks(analysis, fresh), fresh.length) : plan.warnings,
+      timed('record', () => writeRecord(analysis, plan, site, destination, confirmedSpace))
+        .catch((error) => ({ error: String(error.message).slice(0, 400) })),
+    ]);
+    if (warnings?.length) plan.warnings = warnings;
+    if (record.error) plan.recordError = record.error;
+    else {
+      plan.record = record;
       delete plan.recordError;
-    } catch (error) {
-      plan.recordError = String(error?.message ?? error);
     }
     await writePlan(issueKey, plan);
-    created = true;
   }
-
-  return { plan, created };
+  console.info('APPROVAL total', { issueKey, count: plan.tasks?.length ?? 0, ms: Date.now() - start });
+  return { plan, created: changed || needsRecord };
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findGaps } from './gaps.js';
+import { findGaps, suspectTests, GAP_TYPES } from './gaps.js';
 import { createMemoryProvider } from './memory-provider.js';
 import { DEMO_GRAPH } from '../demo/insulin-pump.js';
 
@@ -33,4 +33,20 @@ test('an orphan test is reported', async () => {
 test('parent requirements are covered through their children', async () => {
   const gaps = await findGaps(createMemoryProvider(DEMO_GRAPH));
   assert.ok(!gaps.some((g) => g.key.startsWith('SYS-')));
+});
+
+test('suspect status follows all active plans without changing coverage or missing links', async () => {
+  const keys = (tests) => tests.map((test) => test.key);
+  const nodes = DEMO_GRAPH.nodes;
+  const tasks = ['TC-1', 'TC-1', 'TC-2'].map((itemKey, i) => ({ key: `AA-${i}`, itemKey }));
+  const labelled = new Set(['TC-1', 'TC-3', 'RC-1']);
+  const statuses = new Map([['AA-0', { done: true }], ['AA-1', { done: false }]]);
+  const result = suspectTests(nodes, labelled, tasks, statuses);
+  assert.deepEqual(keys(result), ['TC-1', 'TC-2', 'TC-3']);
+  assert.equal(result[0].outstanding, 1);
+  assert.equal(result[2].labelOnly, true);
+  statuses.set('AA-1', { done: true });
+  assert.deepEqual(keys(suspectTests(nodes, labelled, tasks, statuses)), ['TC-2', 'TC-3']);
+  assert.equal(Object.keys(GAP_TYPES).length, 5);
+  assert.equal((await findGaps(createMemoryProvider(DEMO_GRAPH))).length, 2);
 });

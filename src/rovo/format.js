@@ -27,7 +27,7 @@ export function projectRef(raw) {
 export const matchesRef = (item, ref) => item.key === ref || (item.title ?? '').toUpperCase().startsWith(`${ref}:`);
 
 const NOTE =
-  'Read-only analysis by Ripple Trace. It supports evidence for IEC 62304 change control; it does not establish compliance. ' +
+  'Read-only analysis by Ripple Trace. It supports evidence for IEC 62304 §7.4 and §8.2 change control. It does not establish compliance. ' +
   'A person approves the re-verification plan in the Ripple Trace panel on the change.';
 
 // Design pages and pull requests are not Jira work items: their internal keys
@@ -116,6 +116,7 @@ export function formatGaps(result) {
       hazardsWithRiskControl: pct(c.hazards),
     },
     gaps: result.gaps.map((g) => ({ item: g.key, title: g.title, type: g.typeLabel, gap: g.label })),
+    suspectTests: (result.suspectTests ?? []).map((t) => ({ item: t.key, title: t.title, outstanding: t.labelOnly ? 'unknown' : t.outstanding })),
     note: 'Gaps are links an auditor would expect but that do not exist yet. Read-only scan by Ripple Trace.',
   };
 }

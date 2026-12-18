@@ -55,11 +55,24 @@ function ClosureStatus({ gate }) {
   );
 }
 
+function ReviewAdvice({ status }) {
+  if (status === 'yes') return <Text>Independent reviewer · Yes, the approver differs from the reporter.</Text>;
+  return (
+    <SectionMessage appearance="warning" title="Independent review recommended">
+      <Text>
+        {status === 'no' ? 'The approver is also the reporter.' : 'Reviewer independence is unknown.'}
+        {' '}Consider asking another reviewer. This advisory does not prevent approval.
+      </Text>
+    </SectionMessage>
+  );
+}
+
 function PlanSection({ result, onApproved }) {
   const [confirming, setConfirming] = useState(false);
   const [approving, setApproving] = useState(false);
   const [error, setError] = useState(null);
-  const { plan, planMatches, summary, root } = result;
+  const { plan, planMatches, summary, root, destination } = result;
+  const retryRecord = planMatches && !plan.record;
   const definite = summary.definite;
 
   const approve = async () => {
@@ -67,7 +80,7 @@ function PlanSection({ result, onApproved }) {
     setError(null);
     try {
       const { siteUrl } = await view.getContext();
-      const answer = await invoke('approvePlan', { siteUrl });
+      const answer = await invoke('approvePlan', { siteUrl, spaceKey: destination.key, fingerprint: result.fingerprint });
       if (!answer.ok) setError(answer.error);
       else {
         setConfirming(false);
@@ -76,38 +89,46 @@ function PlanSection({ result, onApproved }) {
     } catch (e) {
       setError(String(e?.message ?? e));
     }
+    setConfirming(false);
     setApproving(false);
   };
 
   const approveButton = (label) => (
-    <Button appearance="primary" onClick={() => setConfirming(true)} isDisabled={definite === 0}>
+    <Button appearance="primary" onClick={() => setConfirming(true)} isDisabled={!retryRecord && definite === 0}>
       {label}
     </Button>
   );
 
   return (
     <Stack space="space.100">
-      {plan && planMatches && (
-        <SectionMessage appearance="success" title="Re-verification plan approved">
+      {plan && (
+        <SectionMessage appearance={planMatches ? 'success' : 'information'} title={planMatches ? 'Re-verification plan approved' : 'Previous approval'}>
           <Inline space="space.050" alignBlock="center" shouldWrap>
             <Text>Approved by</Text>
             <User accountId={plan.accountId} />
             <Text>{`on ${plan.approvedAt.slice(0, 10)} · ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}`}</Text>
             {plan.record && (
               <Link href={plan.record.url} openNewTab>
-                Change Impact Analysis record
+                {`Change Impact Analysis record${plan.record.spaceKey ? ` in ${plan.record.spaceKey}` : ''}${plan.record.fallback ? ' (fallback space)' : ''}`}
               </Link>
             )}
           </Inline>
           {plan.recordError && <Text>{`The Confluence record could not be written: ${plan.recordError}`}</Text>}
+          {!plan.record && !plan.recordError && <Text>The Confluence record has not been saved yet.</Text>}
+        </SectionMessage>
+      )}
+      {plan && <ReviewAdvice status={result.approvedReviewer} />}
+      {plan?.warnings?.length > 0 && (
+        <SectionMessage appearance="warning" title="Plan saved with follow-up needed">
+          {plan.warnings.map((message) => <Text key={message}>{message}</Text>)}
         </SectionMessage>
       )}
       {plan && <ClosureStatus gate={result.gate} />}
 
-      {(!plan || !planMatches || plan.recordError) && (
+      {(!plan || !planMatches || retryRecord) && (
         <Inline space="space.100" alignBlock="center">
-          {approveButton(plan ? 'Re-approve plan' : 'Approve re-verification plan')}
-          {definite === 0 && <Text>Nothing definitely affected, so no plan is needed.</Text>}
+          {approveButton(retryRecord ? 'Retry Confluence record' : plan ? 'Re-approve plan' : 'Approve re-verification plan')}
+          {!retryRecord && definite === 0 && <Text>No definitely affected items to schedule.</Text>}
         </Inline>
       )}
       {error && (
@@ -118,16 +139,28 @@ function PlanSection({ result, onApproved }) {
 
       <ModalTransition>
         {confirming && (
-          <Modal onClose={() => setConfirming(false)}>
+          <Modal onClose={() => !approving && setConfirming(false)}>
             <ModalHeader>
-              <ModalTitle>Approve the re-verification plan?</ModalTitle>
+              <ModalTitle>{retryRecord ? 'Retry the Confluence record?' : 'Approve the re-verification plan?'}</ModalTitle>
             </ModalHeader>
             <ModalBody>
               <Stack space="space.100">
-                <Text>
-                  {`This creates a sub-task under ${root.key} for each of the ${definite} definitely affected items (skipping any that already have one), and a Change Impact Analysis record in Confluence.`}
-                </Text>
-                <Text>You are recorded as the approver, with the analysis fingerprint.</Text>
+                {retryRecord ? <Text>The original approval and existing tasks are kept.</Text> : (
+                  <Stack space="space.100">
+                    <Text>{`Create missing sub-tasks under ${root.key} for ${definite} definitely affected items. Ripple Trace will try to assign each new task to its owner and label affected tests suspect.`}</Text>
+                    <Text>Your approval and the analysis fingerprint will be recorded.</Text>
+                    <ReviewAdvice status={result.reviewer} />
+                  </Stack>
+                )}
+                {destination.error ? (
+                  <SectionMessage appearance="warning" title="Confluence unavailable">
+                    <Text>{destination.error} Jira approval can still proceed.</Text>
+                  </SectionMessage>
+                ) : (
+                  <SectionMessage appearance={destination.fallback ? 'warning' : 'information'} title={`Confluence destination · ${destination.key}`}>
+                    <Text>{destination.fallback ? 'The design space is unavailable. Check that this fallback space has the right audience before publishing the record.' : 'The Change Impact Analysis record will be published in this design space.'}</Text>
+                  </SectionMessage>
+                )}
               </Stack>
             </ModalBody>
             <ModalFooter>
@@ -135,7 +168,7 @@ function PlanSection({ result, onApproved }) {
                 Cancel
               </Button>
               <Button appearance="primary" onClick={approve} isDisabled={approving}>
-                {approving ? 'Approving…' : 'Approve'}
+                {approving ? 'Saving…' : retryRecord ? 'Retry record' : 'Approve'}
               </Button>
             </ModalFooter>
           </Modal>

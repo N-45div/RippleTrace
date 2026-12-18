@@ -96,7 +96,7 @@ export async function analyzeIssue(issueKey, siteUrl, cloudId) {
   return {
     supported: true,
     ruleset: RULESET_VERSION,
-    root: { ...result.root, typeLabel: NODE_TYPE_LABELS[result.root.type] },
+    root: { ...result.root, reporterAccountId: root.reporterAccountId, typeLabel: NODE_TYPE_LABELS[result.root.type] },
     ...displayItems(result),
     summary: result.summary,
     fingerprint: result.fingerprint,

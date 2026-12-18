@@ -125,6 +125,14 @@ function GapsView({ projectKey }) {
         <Coverage label="Hazards with a risk control" value={result.coverage.hazards} />
       </Inline>
       {rows.length > 0 && <DynamicTable head={GAP_HEAD} rows={rows} />}
+      <Heading as="h3">{`Suspect tests · ${result.suspectTests.length}`}</Heading>
+      <Text>Coverage counts links. A test needs fresh evidence until all its visible plan tasks are done.</Text>
+      {result.suspectTests.map((item) => (
+        <Inline key={item.key} space="space.100" alignBlock="center" shouldWrap>
+          <Lozenge appearance="moved">{item.labelOnly ? 'Label only · status unknown' : `${item.outstanding} outstanding`}</Lozenge>
+          <ItemLink item={item} />
+        </Inline>
+      ))}
       <Inline space="space.100" alignBlock="center">
         <Button appearance="subtle" onClick={scan} isDisabled={loading}>
           {loading ? 'Scanning…' : 'Scan again'}

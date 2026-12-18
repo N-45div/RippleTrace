@@ -18,7 +18,7 @@ import { NODE_TYPES as T, EDGE_KINDS as E } from '../engine/model.js';
 import { nodeTypeOfIssueType, edgeKindOfLinkType, REMOTE_LINK_KINDS } from './schema.js';
 
 // Fields the provider needs on every work item.
-export const ISSUE_FIELDS = Object.freeze(['summary', 'issuetype', 'assignee', 'status', 'issuelinks']);
+export const ISSUE_FIELDS = Object.freeze(['summary', 'issuetype', 'assignee', 'reporter', 'status', 'issuelinks']);
 
 // Bulk fetch accepts up to 100 items per call.
 const BATCH = 100;
@@ -92,6 +92,7 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
       title: f.summary ?? '',
       url: siteUrl ? `${siteUrl}/browse/${issue.key}` : null,
       owner: f.assignee ? { accountId: f.assignee.accountId, displayName: f.assignee.displayName } : null,
+      reporterAccountId: f.reporter?.accountId ?? null,
       status: f.status?.name ?? null,
     };
     // An entry with outwardIssue reads "this item <outward> that item", so
@@ -109,7 +110,12 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
   // Attach design pages and pull requests to a requirement. In the canonical
   // direction the page or PR is the "from" side, so the requirement sees 'in'.
   const addRemoteLinks = async (entry) => {
-    const links = await fetchRemoteLinks(entry.node.key);
+    // The two sources are independent. Waiting for them in sequence once
+    // per graph layer can consume most of an approval's resolver budget.
+    const [links, pullRequests] = await Promise.all([
+      fetchRemoteLinks(entry.node.key),
+      fetchLinkedPullRequests && entry.id ? fetchLinkedPullRequests({ key: entry.node.key, id: entry.id }) : [],
+    ]);
     for (const link of links ?? []) {
       const found = remoteNodeOf(link);
       if (!found) continue;
@@ -120,15 +126,13 @@ export function createJiraGraphProvider({ fetchIssues, fetchRemoteLinks, siteUrl
     }
 
     // Real pull requests from the linked dev tool, via Teamwork Graph.
-    if (fetchLinkedPullRequests && entry.id) {
-      for (const pr of (await fetchLinkedPullRequests({ key: entry.node.key, id: entry.id })) ?? []) {
-        if (!pr?.id) continue;
-        const key = `pr:${pr.id}`;
-        const remote = remotes.get(key) ?? { node: pullRequestNode(key, pr), edges: [] };
-        remote.edges.push({ kind: E.CODES, dir: 'out', key: entry.node.key });
-        remotes.set(key, remote);
-        entry.edges.push({ kind: E.CODES, dir: 'in', key });
-      }
+    for (const pr of pullRequests ?? []) {
+      if (!pr?.id) continue;
+      const key = `pr:${pr.id}`;
+      const remote = remotes.get(key) ?? { node: pullRequestNode(key, pr), edges: [] };
+      remote.edges.push({ kind: E.CODES, dir: 'out', key: entry.node.key });
+      remotes.set(key, remote);
+      entry.edges.push({ kind: E.CODES, dir: 'in', key });
     }
   };
 

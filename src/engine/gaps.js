@@ -81,3 +81,26 @@ function gap(id, node) {
     url: node.url ?? null,
   };
 }
+
+/** Suspect is a verification status, never a missing link. Use the latest
+ * plan on every visible root in the space, since two changes can require
+ * different tasks for the same test. A label is only a fallback when no
+ * plan is visible. Missing status is never evidence that a task was done.
+ */
+export function suspectTests(nodes, labelled, tasks, statuses) {
+  const byTest = new Map();
+  for (const task of tasks) {
+    if (!byTest.has(task.itemKey)) byTest.set(task.itemKey, []);
+    byTest.get(task.itemKey).push(task.key);
+  }
+  const result = [];
+  for (const node of nodes) {
+    if (node.type !== T.TEST_CASE) continue;
+    const keys = byTest.get(node.key) ?? [];
+    const open = keys.filter((key) => !statuses.get(key)?.done);
+    if (open.length || (!keys.length && labelled.has(node.key))) {
+      result.push({ key: node.key, title: node.title, url: node.url, outstanding: open.length, labelOnly: !keys.length });
+    }
+  }
+  return result;
+}

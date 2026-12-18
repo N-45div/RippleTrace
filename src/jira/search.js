@@ -23,13 +23,13 @@ export function rippleItemsJql(projectKey, nodeTypes = Object.keys(ISSUE_TYPES))
 }
 
 /** Every work item matching `jql`, with the requested fields (follows pagination, up to `max`). */
-export async function searchIssues(jql, fields, max = 2000) {
+export async function searchIssues(jql, fields, max = 2000, properties) {
   const issues = [];
   let nextPageToken;
   do {
     const page = await jira('Search work items', route`/rest/api/3/search/jql`, {
       method: 'POST',
-      body: { jql, fields, maxResults: 100, nextPageToken },
+      body: { jql, fields, properties, maxResults: Math.min(100, max - issues.length), nextPageToken },
     });
     issues.push(...(page.issues ?? []));
     nextPageToken = page.nextPageToken;

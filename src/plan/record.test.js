@@ -55,3 +55,34 @@ test('the audit record lists every item, links tasks and never claims compliance
   assert.match(body, /does not by itself establish compliance/);
   assert.equal(recordTitle(analysis, approval.approvedAt), `Change Impact Analysis CR-1 2026-12-07 ${analysis.fingerprint.slice(0, 8)}`);
 });
+
+test('record escapes trace paths and owners, records review, supersession and Graph context', async () => {
+  const analysis = await demoAnalysis();
+  const item = analysis.impacted[0];
+  item.trail = ['First & next', 'Then <review>'];
+  item.owner = { accountId: 'acc"1' };
+  item.url = 'https://example.org/?one=1&two=2';
+  analysis.stats = { teamworkGraph: { queries: 5, failed: 1, pageOwners: 2, pullRequests: 3 } };
+  const approval = { approvedAt: '2026-12-08', independentReviewer: true, supersedes: 'previous&hash' };
+  const body = recordBody(analysis, approval, 'https://example.org');
+  assert.match(body, /First &amp; next → Then &lt;review&gt;/);
+  assert.match(body, /ri:account-id="acc&quot;1"/);
+  assert.match(body, /independentReviewer=true/);
+  assert.match(body, /previous&amp;hash/);
+  assert.match(body, /5 queries, 1 failed/);
+  assert.match(body, /3 linked pull requests and 2 page owners/);
+  assert.match(JSON.stringify(taskDescription(item, analysis)), /https:\/\/example.org/);
+});
+
+test('records tolerate missing reviewer data and empty tables without exposing internal identifiers', async () => {
+  const analysis = await demoAnalysis();
+  const item = { ...analysis.impacted[0], type: 'designPage', key: 'page:999', owner: null, taskVerb: null, title: '' };
+  analysis.changed = [];
+  analysis.impacted = [item];
+  analysis.summary.safetyRelevant = false;
+  const body = recordBody(analysis, { approvedAt: '2026-12-08', independentReviewer: false, reviewerKnown: false }, 'https://example.org');
+  assert.match(body, /compared with reporter\) · unknown/);
+  assert.match(body, /independentReviewer=false/);
+  assert.match(body, /Unassigned/);
+  assert.doesNotMatch(body + taskSummary(item) + JSON.stringify(taskDescription(item, analysis)), /page:999/);
+});

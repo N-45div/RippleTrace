@@ -1,20 +1,24 @@
 // Traceability gaps and coverage for a whole Jira space, as the current user.
 //
-// One paged search reads every Ripple Trace work item with its issue links;
-// the gap finder then runs on that snapshot with no further Jira calls.
+// One paged search reads the links and approved plans. Only re-verification
+// tasks need a separate bulk status read.
 import { searchIssues, rippleItemsJql } from '../jira/search.js';
 import { createJiraGraphProvider, ISSUE_FIELDS } from '../jira/graph-provider.js';
-import { findGaps, GAP_TYPES } from '../engine/gaps.js';
+import { findGaps, GAP_TYPES, suspectTests } from '../engine/gaps.js';
+import { PLAN_PROPERTY } from '../plan/record.js';
+import { readTaskStatuses } from '../gate/check.js';
 import { siteOrigin } from '../platform/site.js';
 import { NODE_TYPES as T, EDGE_KINDS as E, NODE_TYPE_LABELS } from '../engine/model.js';
 
 /** Snapshot provider for a project's Ripple Trace work items. */
 async function projectSnapshot(projectKey, site) {
-  const issues = await searchIssues(rippleItemsJql(projectKey), ISSUE_FIELDS);
+  const issues = await searchIssues(rippleItemsJql(projectKey), [...ISSUE_FIELDS, 'labels'], 2000, [PLAN_PROPERTY]);
   // Everything is ingested up front; items outside the space are not followed.
   const provider = createJiraGraphProvider({ siteUrl: site, fetchIssues: async () => [], fetchRemoteLinks: async () => [] });
   provider.ingest(issues);
-  return provider;
+  const labelled = new Set(issues.filter((i) => i.fields.labels?.includes('suspect')).map((i) => i.key));
+  const tasks = issues.flatMap((i) => i.properties?.[PLAN_PROPERTY]?.tasks ?? []).filter((task) => task.action === 'REVERIFY');
+  return { provider, labelled, tasks };
 }
 
 /**
@@ -25,9 +29,12 @@ async function projectSnapshot(projectKey, site) {
  */
 export async function findProjectGaps(projectKey, siteUrl) {
   const site = siteUrl ? siteOrigin(siteUrl) : '';
-  const provider = await projectSnapshot(projectKey, site);
+  const { provider, labelled, tasks } = await projectSnapshot(projectKey, site);
   const nodes = await provider.listNodes();
-  const gaps = await findGaps(provider);
+  const [gaps, statuses] = await Promise.all([
+    findGaps(provider),
+    readTaskStatuses([...new Set(tasks.map((task) => task.key))]),
+  ]);
 
   const count = (gapId) => gaps.filter((g) => g.gap === gapId).length;
   const ofType = (type) => nodes.filter((n) => n.type === type);
@@ -46,6 +53,7 @@ export async function findProjectGaps(projectKey, siteUrl) {
     projectKey,
     scanned: nodes.length,
     coverage,
+    suspectTests: suspectTests(nodes, labelled, tasks, statuses),
     gaps: gaps.map((g) => ({ ...g, typeLabel: NODE_TYPE_LABELS[g.type], severity: GAP_TYPES[g.gap].severity })),
   };
 }
