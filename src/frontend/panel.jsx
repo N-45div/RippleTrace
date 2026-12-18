@@ -31,7 +31,8 @@ import ForgeReconciler, {
   User,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
-import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, NotAnalysable, provenance } from './impact.jsx';
+import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, NotAnalysable } from './impact.jsx';
+import { provenance } from '../engine/display.js';
 
 /**
  * Whether the change may be closed, as the workflow gate will decide it.

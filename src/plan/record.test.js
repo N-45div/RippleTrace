@@ -78,7 +78,7 @@ test('record escapes trace paths and owners, records review, supersession and Gr
   assert.match(body, /Safety &amp; QA/);
   assert.match(body, /Build &lt;1&gt; · PRODUCTION · SUCCESSFUL/);
   assert.match(body, /Check production/);
-  assert.match(body, /3 linked pull requests and 2 page owners/);
+  assert.match(body, /Teamwork Graph found 3 pull requests and 2 page owners/);
   assert.match(JSON.stringify(taskDescription(item, analysis)), /https:\/\/example.org/);
 });
 

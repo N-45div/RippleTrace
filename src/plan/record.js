@@ -1,7 +1,7 @@
 // Pure builders for an approved re-verification plan: task fields and the
 // Confluence audit record. No network calls here, so it is unit tested.
 import { xmlEscape } from '../setup/plan.js';
-import { labelOf } from '../engine/display.js';
+import { graphSummary, labelOf } from '../engine/display.js';
 import { graphNotes, teamPreview } from '../engine/context.js';
 import { reviewerStatus } from './reviewer.js';
 
@@ -61,12 +61,9 @@ export function recordBody(analysis, approval, siteUrl) {
   const user = (accountId) => `<ac:link><ri:user ri:account-id="${esc(accountId)}" /></ac:link>`;
   const owner = (item) => item.owner?.accountId ? user(item.owner.accountId) : esc(item.owner?.displayName || 'Unassigned');
   const s = analysis.summary;
-  const graph = analysis.stats?.teamworkGraph;
   const { deploymentNote, teamNote, visibility } = graphNotes(analysis);
   const { groups, more } = teamPreview(analysis.teams);
-  const context = graph?.queries
-    ? `${graph.queries} queries, ${graph.failed} incomplete or failed. Found ${graph.pullRequests} linked pull requests and ${graph.pageOwners} page owners.`
-    : 'Teamwork Graph context unavailable.';
+  const context = graphSummary(analysis.stats?.teamworkGraph) ?? 'Teamwork Graph context unavailable.';
   const independent = reviewerStatus(approval);
 
   const row = (item) =>

@@ -294,13 +294,3 @@ export function NotAnalysable({ root }) {
     </SectionMessage>
   );
 }
-
-/** One-line provenance: fingerprint, rule set and how much was read. */
-export function provenance(result) {
-  const base = `Fingerprint ${result.fingerprint.slice(0, 12)} · ${result.ruleset} · ${result.stats.workItemsRead} work items read in ${result.stats.ms} ms`;
-  const twg = result.stats.teamworkGraph;
-  if (!twg || twg.queries === 0) return base;
-  const found = `${twg.pullRequests} pull request${twg.pullRequests === 1 ? '' : 's'}, ${twg.pageOwners} page owner${twg.pageOwners === 1 ? '' : 's'}`;
-  const failed = twg.failed ? `, ${twg.failed} incomplete or failed` : '';
-  return `${base} · Teamwork Graph · ${twg.queries} queries, ${found}${failed}`;
-}

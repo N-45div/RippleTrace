@@ -30,7 +30,8 @@ import ForgeReconciler, {
   Text,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
-import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, ItemLink, NotAnalysable, provenance } from './impact.jsx';
+import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, ItemLink, NotAnalysable } from './impact.jsx';
+import { provenance } from '../engine/display.js';
 
 /** Call a resolver that answers { ok, ... } and throw its error otherwise. */
 async function call(name, payload = {}) {
