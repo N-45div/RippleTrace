@@ -44,14 +44,14 @@ function ClosureStatus({ gate }) {
   if (gate.ready) {
     return (
       <Inline space="space.100" alignBlock="center" shouldWrap>
-        <Lozenge appearance="success">ready to close</Lozenge>
+        <Lozenge appearance="success">Ready to close</Lozenge>
         <Text>{`All ${gate.tasks} re-verification tasks are done, so the workflow gate will let this change close.`}</Text>
       </Inline>
     );
   }
   return (
     <Inline space="space.100" alignBlock="center" shouldWrap>
-      <Lozenge appearance="moved">closing blocked</Lozenge>
+      <Lozenge appearance="moved">Closing blocked</Lozenge>
       <Text>{gate.reasons.join(' ')}</Text>
     </Inline>
   );
