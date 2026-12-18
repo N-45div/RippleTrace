@@ -1,9 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { displayItems, labelOf, provenance } from './display.js';
+import { RULESET_VERSION } from './model.js';
 import { computeImpact } from './impact.js';
 import { createMemoryProvider } from './memory-provider.js';
 import { DEMO_GRAPH } from '../demo/insulin-pump.js';
+
+test('the ruleset in the footer matches the Lean decision model header', () => {
+  const model = readFileSync(new URL('../../formal/RippleTrace/Model.lean', import.meta.url), 'utf8');
+  const header = model.match(/^\/-!([\s\S]*?)-\//)?.[1];
+  const version = header?.match(/\((ripple-rules\/[^)]+)\)/)?.[1];
+  assert.ok(version, 'Missing ruleset version in the Model.lean header');
+  assert.equal(RULESET_VERSION, version);
+});
 
 test('link chains and new metadata do not change the pre-upgrade demo hash', async () => {
   const nodes = DEMO_GRAPH.nodes.map((node) => ({

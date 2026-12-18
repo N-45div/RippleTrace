@@ -33,6 +33,7 @@ import ForgeReconciler, {
 import { invoke, view } from '@forge/bridge';
 import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, NotAnalysable } from './impact.jsx';
 import { countLabel, provenance } from '../engine/display.js';
+import { RULESET_PROVENANCE } from '../engine/model.js';
 
 /**
  * Preview closure with the tasks visible to the person using the panel.
@@ -244,6 +245,7 @@ function App() {
               </Button>
               <Text>{provenance(result)}</Text>
             </Inline>
+            <Text size="small">{RULESET_PROVENANCE}</Text>
           </Stack>
         </Box>
       </TabPanel>

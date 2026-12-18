@@ -3,6 +3,7 @@
 // these terms, so the audit record can cite them word for word.
 
 export const RULESET_VERSION = 'ripple-rules/1.0.0';
+export const RULESET_PROVENANCE = 'Key properties of the decision model are proved in Lean 4. The app is tested against that model.';
 
 export const NODE_TYPES = Object.freeze({
   CHANGE_REQUEST: 'changeRequest',
