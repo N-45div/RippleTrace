@@ -62,7 +62,7 @@ export function recordBody(analysis, approval, siteUrl) {
   const s = analysis.summary;
   const graph = analysis.stats?.teamworkGraph;
   const context = graph?.queries
-    ? `${graph.queries} queries, ${graph.failed} failed. Found ${graph.pullRequests} linked pull requests and ${graph.pageOwners} page owners.`
+    ? `${graph.queries} queries, ${graph.failed} incomplete or failed. Found ${graph.pullRequests} linked pull requests and ${graph.pageOwners} page owners.`
     : 'Teamwork Graph context unavailable.';
   const independent = reviewerStatus(approval);
 
@@ -96,6 +96,12 @@ export function recordBody(analysis, approval, siteUrl) {
     approval.supersedes ? `<p>Supersedes fingerprint <code>${esc(approval.supersedes)}</code>.</p>` : '',
     '<h2>Teamwork Graph</h2>',
     `<p>${esc(context)}</p>`,
+    analysis.deployment?.warning ? `<p><strong>${esc(analysis.deployment.warning)}</strong></p>` : '',
+    analysis.deployment?.unavailable ? `<p>${esc(analysis.deployment.unavailable)}</p>` : '',
+    ...(analysis.deployment?.deployments ?? []).map((d) =>
+      `<p>${link(d.url, d.name)} · ${esc(d.environment || 'Unknown environment')} · ${esc(d.state)} · ${esc(d.keys.join(', '))}</p>`),
+    ...(analysis.teams?.groups ?? []).map((team) => `<p>Team ${esc(team.name)} · ${team.items} affected items</p>`),
+    analysis.teams?.unavailable ? '<p>Some team memberships could not be read.</p>' : '',
     '<h2>Summary</h2>',
     `<p>${s.definite} of ${s.total} items are definitely affected. ${s.conditional} depend on a reviewed item changing. Safety-relevant · ${s.safetyRelevant ? 'yes' : 'no'}.</p>`,
     '<h2>Definitely affected</h2>',

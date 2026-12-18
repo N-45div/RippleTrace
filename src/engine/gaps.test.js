@@ -30,6 +30,12 @@ test('an orphan test is reported', async () => {
   assert.ok(gaps.some((g) => g.key === 'TC-99' && g.gap === 'ORPHAN_TEST'));
 });
 
+test('a control with no links or title has two independent gaps', async () => {
+  const gaps = await findGaps(createMemoryProvider({ nodes: [{ key: 'RC-1', type: 'riskControl' }], edges: [] }));
+  assert.deepEqual(gaps.map((gap) => gap.gap), ['UNVERIFIED_RISK_CONTROL', 'UNIMPLEMENTED_RISK_CONTROL']);
+  assert.equal(gaps[0].title, '');
+});
+
 test('parent requirements are covered through their children', async () => {
   const gaps = await findGaps(createMemoryProvider(DEMO_GRAPH));
   assert.ok(!gaps.some((g) => g.key.startsWith('SYS-')));

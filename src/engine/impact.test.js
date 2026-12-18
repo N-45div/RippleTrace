@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { computeImpact } from './impact.js';
 import { createMemoryProvider } from './memory-provider.js';
 import { DEMO_GRAPH } from '../demo/insulin-pump.js';
+import { actionById } from './model.js';
 
 const demo = () => createMemoryProvider(DEMO_GRAPH);
 const byKey = (result) => Object.fromEntries(result.impacted.map((i) => [i.key, i]));
@@ -133,6 +134,41 @@ test('owners are counted per impacted item', async () => {
 
 test('unknown root is an error', async () => {
   await assert.rejects(() => computeImpact('NOPE-1', demo()), /Unknown item/);
+});
+
+test('shared controls expand once, equal paths break ties and a direct change outranks review', async () => {
+  const nodes = [
+    { key: 'CR-1', type: 'changeRequest' },
+    { key: 'REQ-1', type: 'requirement' },
+    { key: 'REQ-2', type: 'requirement' },
+    { key: 'RC-1', type: 'riskControl', owner: { accountId: 'a' } },
+    { key: 'TC-1', type: 'testCase', owner: { accountId: 'b' } },
+  ];
+  const edges = ['REQ-2', 'REQ-1'].flatMap((key) => [
+    { from: 'CR-1', kind: 'changes', to: key },
+    { from: key, kind: 'implements', to: 'RC-1' },
+    { from: 'TC-1', kind: 'verifies', to: key },
+  ]);
+  // A second, longer route to the same test must not replace the short one.
+  edges.push({ from: 'TC-1', kind: 'verifies', to: 'RC-1' });
+  const provider = createMemoryProvider({ nodes, edges });
+  const result = await computeImpact('CR-1', provider);
+  assert.equal(result.changed.length, 2);
+  assert.equal(result.impacted.length, 2);
+  assert.ok(result.impacted.every((item) => item.path[0].to === 'REQ-1'));
+  assert.deepEqual(result.summary.owners.map((o) => o.accountId), ['a', 'b']);
+  const getNode = provider.getNode;
+  provider.getNode = (key) => key === 'TC-1' ? null : getNode(key);
+  assert.equal((await computeImpact('CR-1', provider)).impacted.length, 1);
+});
+
+test('model rejects unknown actions and broken fixture links', () => {
+  assert.equal(actionById('SAFETY').taskVerb, 'Re-assess risk');
+  assert.throws(() => actionById('UNKNOWN'), /Unknown action/);
+  for (const key of ['from', 'to']) {
+    const edge = { from: 'CR-1', to: 'CR-1', [key]: 'missing' };
+    assert.throws(() => createMemoryProvider({ nodes: DEMO_GRAPH.nodes, edges: [edge] }), /unknown item/);
+  }
 });
 
 // Live run, Dec 11: the panel and Rovo showed "page:5865473 documents AUR-6".

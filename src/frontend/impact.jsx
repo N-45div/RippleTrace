@@ -124,7 +124,23 @@ function ActionCounts({ summary, items }) {
   );
 }
 
-/** Headline, counts and (if needed) the safety banner for an analysis. */
+/** An empty result may mean insufficient permissions, missing data, or a
+ * disconnected integration. Only a positive graph result supports a warning.
+ */
+function DeploymentNotice({ deployment }) {
+  if (!deployment) return <Text>Deployment information could not be read from Teamwork Graph.</Text>;
+  return (
+    <Stack space="space.050">
+      {deployment.warning && (
+        <SectionMessage appearance="warning" title="Production deployment activity">
+          <Text>{deployment.warning}</Text>
+        </SectionMessage>
+      )}
+      {deployment.unavailable && <Text>{deployment.unavailable}</Text>}
+    </Stack>
+  );
+}
+
 export function ImpactSummary({ result }) {
   const { summary, impacted, changed } = result;
   const changedKeys = changed.map((c) => c.key).join(', ');
@@ -150,6 +166,7 @@ export function ImpactSummary({ result }) {
           </Text>
         </SectionMessage>
       )}
+      <DeploymentNotice deployment={result.deployment} />
     </Stack>
   );
 }
@@ -189,8 +206,9 @@ export function ImpactTable({ result }) {
   return rows.length ? <DynamicTable head={IMPACT_HEAD} rows={rows} /> : null;
 }
 
-export function OwnersAndTeams({ result }) {
+export function OwnersAndTeams({ result, showNotice = true }) {
   const { owners, total } = result.summary;
+  const { teams, deployment } = result;
   const unassigned = total - owners.reduce((sum, owner) => sum + owner.items, 0);
   return (
     <Stack space="space.150">
@@ -200,6 +218,28 @@ export function OwnersAndTeams({ result }) {
         <Inline key={owner.accountId ?? owner.displayName} space="space.100" alignBlock="center">
           <Owner owner={owner} />
           <Text>{`${owner.items} affected item${owner.items === 1 ? '' : 's'}`}</Text>
+        </Inline>
+      ))}
+      <Heading as="h3">Atlassian Teams</Heading>
+      {teams?.groups.length > 0 ? (
+        <Stack space="space.100">
+          <Text>Teamwork Graph memberships can overlap. One item may appear under several teams.</Text>
+          {teams.groups.map((team) => (
+            <Inline key={team.id} space="space.100" alignBlock="center" shouldWrap>
+              <Text><Strong>{team.name}</Strong> · {team.items} affected</Text>
+              {team.owners.map((accountId) => <User key={accountId} accountId={accountId} />)}
+            </Inline>
+          ))}
+          {teams.unavailable > 0 && <Text>{`Some memberships could not be read for ${teams.unavailable} owners.`}</Text>}
+        </Stack>
+      ) : <Text>Team memberships could not be read from Teamwork Graph.</Text>}
+      <Heading as="h3">Linked deployments</Heading>
+      {showNotice && <DeploymentNotice deployment={deployment} />}
+      {deployment?.deployments.map((d, index) => (
+        <Inline key={index} space="space.100" alignBlock="center" shouldWrap>
+          <ItemLink item={{ title: d.name, url: d.url }} />
+          <Lozenge appearance={d.environment === 'PRODUCTION' ? 'moved' : 'default'}>{d.environment || 'Unknown environment'}</Lozenge>
+          <Text>{[d.environmentName, d.state, d.keys.join(', ')].filter(Boolean).join(' · ')}</Text>
         </Inline>
       ))}
     </Stack>
@@ -224,6 +264,6 @@ export function provenance(result) {
   const twg = result.stats.teamworkGraph;
   if (!twg || twg.queries === 0) return base;
   const found = `${twg.pullRequests} pull request${twg.pullRequests === 1 ? '' : 's'}, ${twg.pageOwners} page owner${twg.pageOwners === 1 ? '' : 's'}`;
-  const failed = twg.failed ? `, ${twg.failed} failed (${twg.lastError})` : '';
-  return `${base} · Teamwork Graph: ${twg.queries} queries, ${found}${failed}`;
+  const failed = twg.failed ? `, ${twg.failed} incomplete or failed` : '';
+  return `${base} · Teamwork Graph · ${twg.queries} queries, ${found}${failed}`;
 }

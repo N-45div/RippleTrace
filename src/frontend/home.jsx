@@ -27,7 +27,7 @@ import ForgeReconciler, {
   Text,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
-import { ImpactSummary, ImpactTable, PlanProgress, ItemLink, NotAnalysable, provenance } from './impact.jsx';
+import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, ItemLink, NotAnalysable, provenance } from './impact.jsx';
 
 /** Call a resolver that answers { ok, ... } and throw its error otherwise. */
 async function call(name, payload = {}) {
@@ -193,6 +193,7 @@ function WhatIfView({ projectKey }) {
           <ImpactSummary result={result} />
           <PlanProgress result={result} />
           <ImpactTable result={result} />
+          <OwnersAndTeams result={result} showNotice={false} />
           <Text>{provenance(result)}</Text>
         </Stack>
       )}

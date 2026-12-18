@@ -167,7 +167,7 @@ function pathString(path) {
   return path.map((s) => `${s.from}>${s.kind}:${s.dir}>${s.to}`).join('|');
 }
 
-function summarize(impacted) {
+export function summarize(impacted) {
   const byAction = {};
   for (const id of Object.keys(ACTIONS)) byAction[id] = { definite: 0, conditional: 0 };
   const owners = new Map();

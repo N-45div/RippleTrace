@@ -63,13 +63,21 @@ test('record escapes trace paths and owners, records review, supersession and Gr
   item.owner = { accountId: 'acc"1' };
   item.url = 'https://example.org/?one=1&two=2';
   analysis.stats = { teamworkGraph: { queries: 5, failed: 1, pageOwners: 2, pullRequests: 3 } };
+  analysis.teams = { groups: [{ name: 'Safety & QA', items: 2 }], unavailable: 1 };
+  analysis.deployment = { warning: 'Check production', unavailable: 'Partial', deployments: [
+    { name: 'Build <1>', environment: 'PRODUCTION', state: 'SUCCESSFUL', keys: ['AA-1'] },
+    { name: 'Build 2', state: 'PENDING', keys: ['AA-2'] },
+  ] };
   const approval = { approvedAt: '2026-12-08', independentReviewer: true, supersedes: 'previous&hash' };
   const body = recordBody(analysis, approval, 'https://example.org');
   assert.match(body, /First &amp; next → Then &lt;review&gt;/);
   assert.match(body, /ri:account-id="acc&quot;1"/);
   assert.match(body, /independentReviewer=true/);
   assert.match(body, /previous&amp;hash/);
-  assert.match(body, /5 queries, 1 failed/);
+  assert.match(body, /5 queries, 1 incomplete or failed/);
+  assert.match(body, /Safety &amp; QA/);
+  assert.match(body, /Build &lt;1&gt; · PRODUCTION · SUCCESSFUL/);
+  assert.match(body, /Check production/);
   assert.match(body, /3 linked pull requests and 2 page owners/);
   assert.match(JSON.stringify(taskDescription(item, analysis)), /https:\/\/example.org/);
 });
