@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { taskItems, taskSummary, taskDescription, recordTitle, recordBody } from './record.js';
 import { computeImpact } from '../engine/impact.js';
+import { displayItems } from '../engine/display.js';
 import { createMemoryProvider } from '../engine/memory-provider.js';
 import { DEMO_GRAPH } from '../demo/insulin-pump.js';
 import { NODE_TYPE_LABELS } from '../engine/model.js';
@@ -83,6 +84,15 @@ test('record escapes trace paths and owners, records review, supersession and Gr
   assert.match(JSON.stringify(taskDescription(item, analysis)), /https:\/\/example.org/);
 });
 
+test('a changed control with no downstream items is still a safety-relevant change in the record', async () => {
+  const graph = { nodes: [{ key: 'RC-1', type: 'riskControl', title: 'Limit bolus' }], edges: [] };
+  const impact = await computeImpact('RC-1', createMemoryProvider(graph));
+  const analysis = { ...impact, ...displayItems(impact), root: { ...impact.root, typeLabel: 'Risk Control' } };
+  const body = recordBody(analysis, { approvedAt: '2026-12-18' }, '');
+  assert.match(body, /Changed items.*Limit bolus/);
+  assert.match(body, /0 downstream items · 0 definitely affected · 0 conditional\. Safety-relevant · yes/);
+});
+
 test('the approval record states self-review in words, uses UTC and keeps the complete fingerprint', async () => {
   const analysis = await demoAnalysis();
   analysis.stats = { teamworkGraph: { queries: 1, failed: 0, pageOwners: 1, pullRequests: 1 } };
@@ -95,7 +105,7 @@ test('the approval record states self-review in words, uses UTC and keeps the co
   assert.match(body, /The approver is also the reporter\. Independent review is recommended\. This check is advisory\./);
   assert.match(body, /1 pull request and 1 page owner \(1 query\)/);
   assert.match(body, /Atlas · 1 affected item<\/p>/);
-  assert.match(body, /1 item in scope/);
+  assert.match(body, /1 downstream item ·/);
   assert.doesNotMatch(body, /independentReviewer|2026-12-18T|1 affected items|1 page owners/);
   assert.equal(approval.independentReviewer, false);
   assert.match(recordBody(analysis, {}, ''), /Approval time unknown/);

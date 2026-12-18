@@ -126,7 +126,7 @@ export function recordBody(analysis, approval, siteUrl) {
     teamNote ? `<p>${esc(teamNote)}</p>` : '',
     visibility ? `<p>${esc(visibility)}</p>` : '',
     '<h2>Summary</h2>',
-    `<p>${countLabel(s.total, 'item')} in scope · ${s.definite} definitely affected · ${s.conditional} conditional. Safety-relevant · ${s.safetyRelevant ? 'yes' : 'no'}.</p>`,
+    `<p>${countLabel(s.total, 'downstream item')} · ${s.definite} definitely affected · ${s.conditional} conditional. Safety-relevant · ${s.safetyRelevant ? 'yes' : 'no'}.</p>`,
     '<h2>Definitely affected</h2>',
     table(definite),
     '<h2>Affected only if a reviewed item changes</h2>',
