@@ -72,7 +72,8 @@ test('record escapes trace paths and owners, records review, supersession and Gr
   const body = recordBody(analysis, approval, 'https://example.org');
   assert.match(body, /First &amp; next → Then &lt;review&gt;/);
   assert.match(body, /ri:account-id="acc&quot;1"/);
-  assert.match(body, /independentReviewer=true/);
+  assert.match(body, /The approver differs from the reporter/);
+  assert.doesNotMatch(body, /independentReviewer|Independent review is recommended/);
   assert.match(body, /previous&amp;hash/);
   assert.match(body, /5 queries, 1 incomplete or failed/);
   assert.match(body, /Safety &amp; QA/);
@@ -80,6 +81,24 @@ test('record escapes trace paths and owners, records review, supersession and Gr
   assert.match(body, /Check production/);
   assert.match(body, /Teamwork Graph found 3 pull requests and 2 page owners/);
   assert.match(JSON.stringify(taskDescription(item, analysis)), /https:\/\/example.org/);
+});
+
+test('the approval record states self-review in words, uses UTC and keeps the complete fingerprint', async () => {
+  const analysis = await demoAnalysis();
+  analysis.stats = { teamworkGraph: { queries: 1, failed: 0, pageOwners: 1, pullRequests: 1 } };
+  analysis.teams = { groups: [{ name: 'Atlas', items: 1 }] };
+  analysis.summary = { total: 1, definite: 1, conditional: 0, safetyRelevant: false };
+  const approval = { approvedAt: '2026-12-18T14:41:30.880Z', independentReviewer: false, reviewerKnown: true };
+  const body = recordBody(analysis, approval, '');
+  assert.match(body, /18 Dec 2026, 14:41:30 UTC/);
+  assert.ok(body.includes(`<code>${analysis.fingerprint}</code>`));
+  assert.match(body, /The approver is also the reporter\. Independent review is recommended\. This check is advisory\./);
+  assert.match(body, /1 pull request and 1 page owner \(1 query\)/);
+  assert.match(body, /Atlas · 1 affected item<\/p>/);
+  assert.match(body, /1 item in scope/);
+  assert.doesNotMatch(body, /independentReviewer|2026-12-18T|1 affected items|1 page owners/);
+  assert.equal(approval.independentReviewer, false);
+  assert.match(recordBody(analysis, {}, ''), /Approval time unknown/);
 });
 
 test('the record shows five team names verbatim and counts the rest once', async () => {
@@ -99,8 +118,8 @@ test('records tolerate missing reviewer data and empty tables without exposing i
   analysis.impacted = [item];
   analysis.summary.safetyRelevant = false;
   const body = recordBody(analysis, { approvedAt: '2026-12-08', independentReviewer: false, reviewerKnown: false }, 'https://example.org');
-  assert.match(body, /compared with reporter\) · unknown/);
-  assert.match(body, /independentReviewer=false/);
+  assert.match(body, /Reviewer independence is unknown/);
+  assert.doesNotMatch(body, /independentReviewer|also the reporter/);
   assert.match(body, /Unassigned/);
   assert.doesNotMatch(body + taskSummary(item) + JSON.stringify(taskDescription(item, analysis)), /page:999/);
 });

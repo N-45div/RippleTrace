@@ -142,7 +142,8 @@ test('retry reuses partial Jira successes, retains the default assignee and publ
   assert.equal(plan.record.fallback, true);
   assert.equal(plan.recordError, undefined);
   assert.equal(page.spaceId, '25');
-  assert.match(page.body.value, /independentReviewer=false/);
+  assert.match(page.body.value, /The approver is also the reporter/);
+  assert.doesNotMatch(page.body.value, /independentReviewer/);
   assert.equal((await approve('TEAM')).created, false);
   assert.equal(children.length, 2);
   assert.deepEqual(assignments, Array(2).fill({ accountId: 'owner' }));

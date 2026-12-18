@@ -32,7 +32,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, NotAnalysable } from './impact.jsx';
-import { provenance } from '../engine/display.js';
+import { countLabel, provenance } from '../engine/display.js';
 
 /**
  * Whether the change may be closed, as the workflow gate will decide it.
@@ -104,7 +104,7 @@ function PlanSection({ result, onApproved }) {
           <Inline space="space.050" alignBlock="center" shouldWrap>
             <Text>Approved by</Text>
             <User accountId={plan.accountId} />
-            <Text>{`on ${plan.approvedAt.slice(0, 10)} · ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}`}</Text>
+            <Text>{`on ${plan.approvedAt.slice(0, 10)} · ${countLabel(plan.tasks.length, 'task')}`}</Text>
             {plan.record && (
               <Link href={plan.record.url} openNewTab>
                 {`Change Impact Analysis record${plan.record.spaceKey ? ` in ${plan.record.spaceKey}` : ''}${plan.record.fallback ? ' (fallback space)' : ''}`}
@@ -145,7 +145,7 @@ function PlanSection({ result, onApproved }) {
               <Stack space="space.100">
                 {retryRecord ? <Text>The original approval and existing tasks are kept.</Text> : (
                   <Stack space="space.100">
-                    <Text>{`Create missing sub-tasks under ${root.key} for ${definite} definitely affected items. Ripple Trace will try to assign each new task to its owner and label affected tests suspect.`}</Text>
+                    <Text>{`Create missing sub-tasks under ${root.key} for ${countLabel(definite, 'definitely affected item')}. Ripple Trace will try to assign each new task to its owner and label affected tests suspect.`}</Text>
                     <Text>Your approval and the analysis fingerprint will be recorded.</Text>
                     <ReviewAdvice status={result.reviewer} />
                   </Stack>

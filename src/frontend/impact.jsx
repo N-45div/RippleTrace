@@ -4,7 +4,7 @@
 import React from 'react';
 import { DynamicTable, Heading, Inline, Link, Lozenge, ProgressBar, SectionMessage, Stack, Strong, Text, Tooltip, User } from '@forge/react';
 import { NODE_TYPES } from '../engine/model.js';
-import { labelOf } from '../engine/display.js';
+import { countLabel, labelOf } from '../engine/display.js';
 import { graphNotes, teamPreview } from '../engine/context.js';
 
 // Lozenge colour per action, strongest first (see engine/model.js ACTIONS).
@@ -166,7 +166,7 @@ export function ImpactSummary({ result }) {
     <Stack space="space.200">
       <Stack space="space.050">
         <Heading as="h3">
-          {summary.total === 0 ? 'No additional affected items found' : `Ripples to ${summary.total} item${summary.total === 1 ? '' : 's'}`}
+          {summary.total === 0 ? 'No additional affected items found' : `Ripples to ${countLabel(summary.total, 'item')}`}
         </Heading>
         <Text>
           {/* For a change request, name it as well as what it changes: on CR-1 the
@@ -247,11 +247,11 @@ export function OwnersAndTeams({ result, showNotice = true }) {
   return (
     <Stack space="space.150">
       <Heading as="h3">Owners of affected items</Heading>
-      <Text>{`${total} items including conditional reviews · ${unassigned} without a known owner`}</Text>
+      <Text>{`${countLabel(total, 'item')} including conditional reviews · ${unassigned} without a known owner`}</Text>
       {owners.map((owner) => (
         <Inline key={owner.accountId ?? owner.displayName} space="space.100" alignBlock="center">
           <Owner owner={owner} />
-          <Text>{`${owner.items} affected item${owner.items === 1 ? '' : 's'}`}</Text>
+          <Text>{countLabel(owner.items, 'affected item')}</Text>
         </Inline>
       ))}
       {teams && <Heading as="h3">Atlassian Teams</Heading>}
