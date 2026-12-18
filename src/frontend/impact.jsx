@@ -245,7 +245,7 @@ export function ImpactTable({ result }) {
  * the production warning on the same screen, so it can skip that repeat.
  */
 export function OwnersAndTeams({ result, showNotice = true }) {
-  const { owners, total } = result.summary;
+  const { owners, total, conditional } = result.summary;
   const { teams, deployment } = result;
   const { groups, more } = teamPreview(teams);
   const { deploymentNote, teamNote, visibility } = graphNotes(result);
@@ -253,7 +253,7 @@ export function OwnersAndTeams({ result, showNotice = true }) {
   return (
     <Stack space="space.150">
       <Heading as="h3">Owners of affected items</Heading>
-      <Text>{`${countLabel(total, 'item')} including conditional reviews · ${unassigned} without a known owner`}</Text>
+      <Text>{`${countLabel(total, 'item')}${conditional ? ` · ${conditional} conditional` : ''} · ${unassigned} without a known owner`}</Text>
       {owners.map((owner) => (
         <Inline key={owner.accountId ?? owner.displayName} space="space.100" alignBlock="center">
           <Owner owner={owner} />
