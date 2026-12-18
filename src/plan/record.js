@@ -3,6 +3,7 @@
 import { xmlEscape } from '../setup/plan.js';
 import { countLabel, graphSummary, labelOf } from '../engine/display.js';
 import { graphNotes, teamPreview } from '../engine/context.js';
+import { RULESET_PROVENANCE } from '../engine/model.js';
 import { reviewerStatus } from './reviewer.js';
 
 export const PLAN_PROPERTY = 'rippletrace.plan';
@@ -114,6 +115,7 @@ export function recordBody(analysis, approval, siteUrl) {
     `<p>Approved by ${approval.accountId ? user(approval.accountId) : 'unknown'} · ${esc(approvalTime(approval.approvedAt))}.</p>`,
     `<p>Independent reviewer · ${independent}. ${REVIEW_TEXT[independent]} This check is advisory.</p>`,
     `<p>Rule set ${esc(analysis.ruleset)} · Fingerprint <code>${esc(analysis.fingerprint)}</code>.</p>`,
+    `<p>${esc(RULESET_PROVENANCE)}</p>`,
     approval.supersedes ? `<p>Supersedes fingerprint <code>${esc(approval.supersedes)}</code>.</p>` : '',
     '<h2>Teamwork Graph</h2>',
     `<p>${esc(context)}</p>`,

@@ -5,7 +5,7 @@ import { computeImpact } from '../engine/impact.js';
 import { displayItems } from '../engine/display.js';
 import { createMemoryProvider } from '../engine/memory-provider.js';
 import { DEMO_GRAPH } from '../demo/insulin-pump.js';
-import { NODE_TYPE_LABELS } from '../engine/model.js';
+import { NODE_TYPE_LABELS, RULESET_PROVENANCE } from '../engine/model.js';
 
 // An analysis shaped like analyzeIssue's answer, from the demo graph.
 async function demoAnalysis() {
@@ -43,6 +43,13 @@ test('task description cites the reason, the standard and the fingerprint', asyn
   const json = JSON.stringify(taskDescription(analysis.impacted[0], analysis));
   assert.match(json, /IEC 62304/);
   assert.match(json, new RegExp(analysis.fingerprint.slice(0, 12)));
+});
+
+test('the record puts the Lean model note directly after the ruleset and fingerprint', async () => {
+  const analysis = await demoAnalysis();
+  const body = recordBody(analysis, { approvedAt: '2026-12-07T10:00:00Z' }, 'https://s.atlassian.net');
+  const ruleSet = `<p>Rule set ${analysis.ruleset} · Fingerprint <code>${analysis.fingerprint}</code>.</p>`;
+  assert.ok(body.includes(`${ruleSet}<p>${RULESET_PROVENANCE}</p>`));
 });
 
 test('the audit record lists every item, links tasks and never claims compliance', async () => {

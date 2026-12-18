@@ -32,6 +32,7 @@ import ForgeReconciler, {
 import { invoke, view } from '@forge/bridge';
 import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, ItemLink, NotAnalysable } from './impact.jsx';
 import { provenance } from '../engine/display.js';
+import { RULESET_PROVENANCE } from '../engine/model.js';
 
 /** Call a resolver that answers { ok, ... } and throw its error otherwise. */
 async function call(name, payload = {}) {
@@ -334,6 +335,7 @@ function WhatIfView({ projectKey }) {
           <ImpactTable result={result} />
           <OwnersAndTeams result={result} showNotice={false} />
           <Text>{provenance(result)}</Text>
+          <Text size="small">{RULESET_PROVENANCE}</Text>
         </Stack>
       )}
     </Stack>
