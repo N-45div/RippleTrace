@@ -1,5 +1,7 @@
 # Ripple Trace
 
+[![CI on main](https://github.com/N-45div/RippleTrace/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/N-45div/RippleTrace/actions/workflows/verify.yml?query=branch%3Amain)
+
 Ripple Trace shows which tests, safety controls, hazards, requirements, design pages and pull requests a proposed change affects. A reviewer can follow each link back to the change, approve a re-verification plan in Jira, and open the resulting Change Impact Analysis in Confluence.
 
 Ripple Trace supports evidence for IEC 62304 §7.4 and §8.2 change control. The example uses fictional Aurora Pump data. A reviewer remains responsible for checking the scope, evidence and release decision.
@@ -80,6 +82,29 @@ The breadth-first walk stops after four hops. Descendants reached through a prop
 
 The SHA-256 fingerprint includes the ruleset version, root key and sorted decisions (item key, action, conditional flag, dependency and typed link path). Titles, owners, statuses, labels, teams and deployment metadata are excluded. A different set of visible links or PRs can produce a different fingerprint. A drift banner compares the saved task targets with today's definite task targets. Paths or conditional scope can change even when both lists match.
 
+## Checked decision rules
+
+The [Lean 4 model](formal/) describes how the rules above work. These properties are proved for the model.
+
+- [Each item’s result](formal/RippleTrace/Theorems.lean#L138) is at least as strong as the result along any allowed path to it within the hop limit.
+- [A definite safety finding](formal/RippleTrace/Theorems.lean#L170) stays definite, with action Safety re-assessment or Changed.
+- Within the hop limit, [a changed requirement](formal/RippleTrace/Theorems.lean#L261) always puts each risk control it implements (other than the starting item) and the hazards that control mitigates in definite scope.
+- [Reordering links](formal/RippleTrace/Theorems.lean#L211) leaves each item’s action, conditional flag and hop count unchanged.
+- [Adding links](formal/RippleTrace/Theorems.lean#L198) never weakens a result or removes an item from definite scope. An affected item can become a changed item.
+- [Every walk](formal/RippleTrace/Theorems.lean#L21) stays within the hop limit, even in a cycle.
+- [An item appears](formal/RippleTrace/Theorems.lean#L148) exactly when the rules reach it within the limit or it is the starting item and is not a Change Request.
+- [The closure gate](formal/RippleTrace/Gate.lean#L46) opens exactly when a plan exists, every required item has a task in it and every plan task has a readable Done status.
+
+Coverage requires tasks for definitely affected items, excluding changed items and Teamwork Graph pull requests. Any tasks already in the plan for those pull requests still count.
+
+Both the app and the model use a [four-hop limit](formal/RippleTrace/Examples.lean#L98) by default. An item reachable only in five or more hops is left out.
+
+On every push, [GitHub Actions](.github/workflows/verify.yml) runs Lean to recompute answers for **686 rule combinations, 276 graphs and 112 gate cases**. Hand edits to the saved answers fail a byte-for-byte comparison. The [conformance test](src/engine/conformance.test.js) requires the real JavaScript engine and gate to match those answers on these cases.
+
+[Audited](formal/check_axioms.py) means CI checks every theorem for skipped proofs and allows only Lean’s three standard axioms (`propext`, `Classical.choice` and `Quot.sound`).
+
+The proofs do not cover the JavaScript itself, the fingerprint, path wording or order, or reading Jira, Confluence or Teamwork Graph. People decide whether Jira links are correct and complete, whether residual risk is acceptable and whether to approve a plan. Compliance is outside the model.
+
 ## Approval and evidence
 
 - **Scope and recovery.** The server recomputes the impact before writing. Changed roots and conditional items receive no new tasks. Re-approval retains previous tasks and adds missing targets. Jira creates up to 50 sub-tasks per batch with a `rippletrace.target` property. Partial batches checkpoint successful keys in `rippletrace.pending`. A retry reads child properties directly to recover targets. The latest approved `rippletrace.plan` property stores compact task references, approval metadata, counts and record details. The size check reserves space below Jira's 32 KiB limit. Avoid simultaneous approvals of the same request because these REST writes do not form a distributed transaction.
@@ -112,7 +137,7 @@ The [manifest](manifest.yml) declares `permissions.scopes` with no `permissions.
 
 ## Local verification
 
-Use Node.js 24 and the project's npm lockfile. Run from the Forge app root with an authenticated Forge CLI. On Windows PowerShell use the command shims.
+From the Forge app root, use Node.js 24 and an authenticated Forge CLI. Run `npm ci` first. The normal tests include the conformance cases. Lean runs in GitHub Actions. On Windows PowerShell use the command shims.
 
 ```powershell
 npm.cmd ci
