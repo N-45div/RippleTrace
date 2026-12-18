@@ -36,7 +36,7 @@ function Owner({ owner }) {
   const who = owner.accountId ? <User accountId={owner.accountId} /> : <Text>{owner.displayName}</Text>;
   return owner.source === 'teamwork-graph' ? (
     <Tooltip content="Found through Teamwork Graph">
-      <Inline space="space.050" alignBlock="center">
+      <Inline space="space.050" alignBlock="baseline">
         {who}
         <Lozenge appearance="new">graph</Lozenge>
       </Inline>
@@ -117,7 +117,7 @@ function impactRow(item, task, result) {
         content: (
           <Stack space="space.050">
             <ItemLink item={item} />
-            <Inline space="space.100" shouldWrap alignBlock="center">
+            <Inline space="space.100" shouldWrap alignBlock="baseline">
               <Text>{item.typeLabel}</Text>
               <Owner owner={item.owner} />
             </Inline>
