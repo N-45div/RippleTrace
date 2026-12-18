@@ -8,23 +8,19 @@ import { reviewerDecision, reviewerStatus } from './plan/reviewer.js';
 import { readPlan } from './plan/store.js';
 import { findProjectGaps, listAnalysableItems } from './analysis/gaps-live.js';
 import { changeRequests } from './analysis/overview-live.js';
-import { planProgress } from './plan/progress.js';
-import { closureFor, readTaskStatuses } from './gate/check.js';
-import { NODE_TYPES as T } from './engine/model.js';
+import { withPlan } from './analysis/plan-view.js';
 
 const resolver = new Resolver();
 
-// Both UI entry points use the same plan snapshot. Read statuses even for a
-// Requirement or Risk Control, where Jira's workflow gate does not apply.
 async function analysisWithPlan(key, siteUrl, cloudId) {
   const analysis = await analyzeIssue(key, siteUrl, cloudId);
   if (!analysis.supported) return analysis;
-  const plan = await readPlan(key);
-  if (!plan) return { ...analysis, plan: null };
+  return withPlan(analysis, await readPlan(key));
+}
 
-  const statuses = await readTaskStatuses((plan.tasks ?? []).map((task) => task.key));
-  const gate = analysis.root.type === T.CHANGE_REQUEST ? await closureFor(analysis, plan, statuses) : null;
-  return { ...analysis, plan, gate, ...planProgress(analysis, plan, statuses) };
+function panelResult(result, accountId) {
+  const review = reviewerDecision(accountId, result.root.reporterAccountId);
+  return { ok: true, ...result, reviewer: reviewerStatus(review), approvedReviewer: reviewerStatus(result.plan ?? {}) };
 }
 
 // Impact analysis for the work item the panel is open on. The key comes from
@@ -37,8 +33,7 @@ resolver.define('analyzeIssue', async ({ payload, context }) => {
       analysisWithPlan(key, payload?.siteUrl, context.cloudId),
       recordDestination(key.split('-')[0]),
     ]);
-    const review = reviewerDecision(context.accountId, result.root.reporterAccountId);
-    return { ok: true, ...result, destination, reviewer: reviewerStatus(review), approvedReviewer: reviewerStatus(result.plan ?? {}) };
+    return panelResult({ ...result, destination }, context.accountId);
   } catch (error) {
     console.error('analyzeIssue failed', error);
     return { ok: false, error: String(error?.message ?? error) };
@@ -52,7 +47,7 @@ resolver.define('approvePlan', async ({ payload, context }) => {
     const result = await approvePlan(
       context.extension?.issue?.key, payload?.siteUrl, context.accountId, context.cloudId, payload?.spaceKey, payload?.fingerprint
     );
-    return { ok: true, ...result };
+    return panelResult(result, context.accountId);
   } catch (error) {
     console.error('approvePlan failed', { issueKey: context.extension?.issue?.key });
     return { ok: false, error: String(error?.message ?? error) };

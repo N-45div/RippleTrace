@@ -82,10 +82,7 @@ function PlanSection({ result, onApproved }) {
       const { siteUrl } = await view.getContext();
       const answer = await invoke('approvePlan', { siteUrl, spaceKey: destination.key, fingerprint: result.fingerprint });
       if (!answer.ok) setError(answer.error);
-      else {
-        setConfirming(false);
-        await onApproved();
-      }
+      else onApproved(answer);
     } catch (e) {
       setError(String(e?.message ?? e));
     }
@@ -224,7 +221,7 @@ function App() {
           <Stack space="space.200">
             <ImpactSummary result={result} />
             <PlanProgress result={result} />
-            <PlanSection result={result} onApproved={run} />
+            <PlanSection result={result} onApproved={setResult} />
             <ImpactTable result={result} />
             <Inline space="space.100" alignBlock="center" shouldWrap>
               <Button appearance="subtle" onClick={run} isDisabled={loading}>

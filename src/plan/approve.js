@@ -4,6 +4,7 @@ import { route } from '@forge/api';
 import { jira, confluence, mapLimit } from '../platform/rest.js';
 import { siteOrigin } from '../platform/site.js';
 import { analyzeIssue } from '../analysis/analyze.js';
+import { withPlan } from '../analysis/plan-view.js';
 import { designSpaceKey, ISSUE_TYPES } from '../jira/schema.js';
 import { readPlan, writePlan } from './store.js';
 import { PLAN_LABEL, taskSummary, taskDescription, recordTitle, recordBody } from './record.js';
@@ -195,12 +196,18 @@ export async function approvePlan(issueKey, siteUrl, accountId, cloudId, confirm
   }
 
   const needsRecord = !plan.record;
+  // The resolver already has the authoritative impact result. Refresh
+  // only task statuses in parallel with optional writes, so the panel
+  // doesn't repeat the entire Jira traversal and Graph queries on success.
+  const [view, warnings, record] = await Promise.all([
+    timed('status', () => withPlan(analysis, plan), plan.tasks?.length ?? 0),
+    changed ? timed('tasks', () => finishTasks(analysis, fresh), fresh.length) : plan.warnings,
+    needsRecord
+      ? timed('record', () => writeRecord(analysis, plan, site, destination, confirmedSpace))
+          .catch((error) => ({ error: String(error.message).slice(0, 400) }))
+      : plan.record,
+  ]);
   if (needsRecord) {
-    const [warnings, record] = await Promise.all([
-      changed ? timed('tasks', () => finishTasks(analysis, fresh), fresh.length) : plan.warnings,
-      timed('record', () => writeRecord(analysis, plan, site, destination, confirmedSpace))
-        .catch((error) => ({ error: String(error.message).slice(0, 400) })),
-    ]);
     if (warnings?.length) plan.warnings = warnings;
     if (record.error) plan.recordError = record.error;
     else {
@@ -210,5 +217,5 @@ export async function approvePlan(issueKey, siteUrl, accountId, cloudId, confirm
     await writePlan(issueKey, plan);
   }
   console.info('APPROVAL total', { issueKey, count: plan.tasks?.length ?? 0, ms: Date.now() - start });
-  return { plan, created: changed || needsRecord };
+  return { ...view, plan, destination, created: changed || needsRecord };
 }

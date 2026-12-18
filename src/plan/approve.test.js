@@ -30,6 +30,7 @@ test('retry reuses partial Jira successes, retains the default assignee and publ
   let plan, pending, page;
   const assignments = [];
   const labels = [];
+  let statusReads = 0;
   user.requestJira = async (path, { method, body }) => {
     const data = body && JSON.parse(body);
     if (path.endsWith('/project/AA')) return reply({ id: '10', issueTypes: [{ id: '7', subtask: true }] });
@@ -44,6 +45,10 @@ test('retry reuses partial Jira successes, retains the default assignee and publ
       return plan ? reply({ value: plan }) : reply({}, 404);
     }
     if (path.endsWith('/bulkfetch')) {
+      if (data.fields.length === 1 && data.fields[0] === 'status') {
+        statusReads += 1;
+        return reply({ issues: children.map(({ key }) => ({ key, fields: { status: { name: 'Waiting' } } })) });
+      }
       return reply({ issues: [root, ...tests, ...children].filter((i) => data.issueIdsOrKeys.includes(i.key)) });
     }
     if (path.endsWith('/issue/bulk')) {
@@ -78,7 +83,13 @@ test('retry reuses partial Jira successes, retains the default assignee and publ
   await assert.rejects(approve('TEAM'), /created 1 of 2/);
   assert.equal(plan, undefined);
   assert.deepEqual(pending.keys, ['AA-10']);
-  await approve('OLD');
+  const approved = await approve('OLD');
+  assert.equal(statusReads, 1);
+  assert.equal(approved.taskStatuses['AA-10'].status, 'Waiting');
+  assert.equal(approved.progress.total, 2);
+  assert.equal(approved.gate, null);
+  assert.equal(approved.planMatches, true);
+  assert.equal(approved.impacted.length, 2);
   assert.equal(plan.independentReviewer, false);
   assert.deepEqual(plan.tasks.map((task) => task.itemKey), ['AA-3', 'AA-2']);
   assert.equal(plan.warnings.length, 2);

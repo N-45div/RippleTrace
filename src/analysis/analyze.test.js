@@ -15,6 +15,7 @@ const hooks = registerHooks({
 });
 const { app, user } = await import('@forge/api');
 const { analyzeIssue } = await import('./analyze.js');
+const { withPlan } = await import('./plan-view.js');
 const { changeRequests } = await import('./overview-live.js');
 const { findProjectGaps } = await import('./gaps-live.js');
 const { validateChangeClosure } = await import('../gate/check.js');
@@ -115,4 +116,30 @@ test('project views request plan properties and fetch task status in bounded bat
   const gaps = await findProjectGaps('AA', 'https://example.org');
   assert.deepEqual(gaps.suspectTests, []);
   assert.deepEqual(batches, [100, 1, 100, 1]);
+});
+
+test('the panel uses one task read for progress and closure and never guesses after a read failure', async (t) => {
+  const analysis = await analyzeIssue('AA-1', '');
+  const plan = { fingerprint: analysis.fingerprint, tasks: analysis.impacted.map((item, index) => ({
+    key: `AA-${index + 10}`, itemKey: item.key,
+  })) };
+  const statusRead = t.mock.method(user, 'requestJira', async (path, { body }) => {
+    assert.ok(path.endsWith('/bulkfetch'));
+    const request = JSON.parse(body);
+    assert.deepEqual(request.fields, ['status']);
+    return reply({ issues: request.issueIdsOrKeys.map((key) => ({
+      key, fields: { status: { name: 'Closed', statusCategory: { key: 'done' } } },
+    })) });
+  });
+  assert.equal((await withPlan(analysis, null)).plan, null);
+  const view = await withPlan(analysis, plan);
+  assert.equal(statusRead.mock.callCount(), 1);
+  assert.equal(view.gate.ready, true);
+  assert.equal(view.taskStatuses['AA-10'].status, 'Closed');
+  assert.equal(view.progress.done, view.gate.done);
+  statusRead.mock.mockImplementation(async () => reply({}, 403));
+  const unavailable = await withPlan(analysis, plan);
+  assert.equal(unavailable.statusUnavailable, true);
+  assert.equal(unavailable.gate, null);
+  assert.equal(unavailable.plan, plan);
 });

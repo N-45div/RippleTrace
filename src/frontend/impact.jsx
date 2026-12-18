@@ -188,8 +188,16 @@ export function PlanProgress({ result }) {
           )}
         </SectionMessage>
       )}
-      <Text><Strong>Plan progress</Strong> · {progress.done} of {progress.total} tasks done</Text>
-      <ProgressBar value={progress.ratio} appearance={progress.ratio === 1 ? 'success' : 'default'} ariaLabel="Plan tasks done" />
+      {result.statusUnavailable ? (
+        <SectionMessage appearance="warning" title="Task statuses unavailable">
+          <Text>The approved plan is saved. Refresh the analysis to check progress.</Text>
+        </SectionMessage>
+      ) : (
+        <Stack space="space.050">
+          <Text><Strong>Plan progress</Strong> · {progress.done} of {progress.total} tasks done</Text>
+          <ProgressBar value={progress.ratio} appearance={progress.ratio === 1 ? 'success' : 'default'} ariaLabel="Plan tasks done" />
+        </Stack>
+      )}
       {retained.length > 0 && (
         <Inline space="space.150" shouldWrap>
           <Text>Retained tasks outside current scope</Text>
