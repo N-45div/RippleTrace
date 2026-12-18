@@ -1,5 +1,4 @@
-import RippleTrace.Gate
-import RippleTrace.Theorems
+import RippleTrace.Examples
 
 namespace RippleTrace
 
@@ -26,5 +25,15 @@ namespace RippleTrace
 #print axioms gate_iff
 #print axioms no_plan
 #print axioms missing_status
+
+#print axioms Examples.competing_walks
+#print axioms Examples.impacted_can_become_changed
+#print axioms Examples.safety_witness
+#print axioms Examples.hazard_at_both_depths
+#print axioms Examples.repeated_edges
+#print axioms Examples.cyclic_walk
+#print axioms Examples.one_hop_beyond
+#print axioms Examples.zero_requested
+#print axioms Examples.gate_cases
 
 end RippleTrace
