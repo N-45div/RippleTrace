@@ -112,7 +112,7 @@ export function recordBody(analysis, approval, siteUrl) {
     table(analysis.changed),
     '<h2>Approval</h2>',
     `<p>Approved by ${approval.accountId ? user(approval.accountId) : 'unknown'} · ${esc(approvalTime(approval.approvedAt))}.</p>`,
-    `<p>${REVIEW_TEXT[independent]} This check is advisory.</p>`,
+    `<p>Independent reviewer · ${independent}. ${REVIEW_TEXT[independent]} This check is advisory.</p>`,
     `<p>Rule set ${esc(analysis.ruleset)} · Fingerprint <code>${esc(analysis.fingerprint)}</code>.</p>`,
     approval.supersedes ? `<p>Supersedes fingerprint <code>${esc(approval.supersedes)}</code>.</p>` : '',
     '<h2>Teamwork Graph</h2>',

@@ -73,7 +73,7 @@ test('record escapes trace paths and owners, records review, supersession and Gr
   const body = recordBody(analysis, approval, 'https://example.org');
   assert.match(body, /First &amp; next → Then &lt;review&gt;/);
   assert.match(body, /ri:account-id="acc&quot;1"/);
-  assert.match(body, /The approver differs from the reporter/);
+  assert.match(body, /Independent reviewer · yes\. The approver differs from the reporter/);
   assert.doesNotMatch(body, /independentReviewer|Independent review is recommended/);
   assert.match(body, /previous&amp;hash/);
   assert.match(body, /5 queries, 1 incomplete or failed/);
@@ -102,7 +102,7 @@ test('the approval record states self-review in words, uses UTC and keeps the co
   const body = recordBody(analysis, approval, '');
   assert.match(body, /18 Dec 2026, 14:41:30 UTC/);
   assert.ok(body.includes(`<code>${analysis.fingerprint}</code>`));
-  assert.match(body, /The approver is also the reporter\. Independent review is recommended\. This check is advisory\./);
+  assert.match(body, /Independent reviewer · no\. The approver is also the reporter\. Independent review is recommended\. This check is advisory\./);
   assert.match(body, /1 pull request and 1 page owner \(1 query\)/);
   assert.match(body, /Atlas · 1 affected item<\/p>/);
   assert.match(body, /1 downstream item ·/);
