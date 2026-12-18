@@ -1,0 +1,40 @@
+# Two independent checks on every push:
+#   tests  - the JavaScript unit tests of the app
+#   proofs - Lean 4 compiles the proofs about the decision model in formal/,
+#            then we check that no proof was skipped or rests on an extra axiom
+name: verify
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The unit tests use only Node built-ins, so no install is needed.
+      - run: npm test
+
+  proofs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formal
+          build: true
+          build-args: --wfail
+          test: false
+          lint: false
+          use-github-cache: false
+      - name: Check that no proof is skipped and only standard axioms are used
+        working-directory: formal
+        run: python3 check_axioms.py

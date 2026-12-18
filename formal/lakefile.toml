@@ -1,0 +1,6 @@
+name = "ripple-trace-formal"
+version = "0.1.0"
+defaultTargets = ["RippleTrace"]
+
+[[lean_lib]]
+name = "RippleTrace"
