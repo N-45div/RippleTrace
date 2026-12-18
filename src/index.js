@@ -78,8 +78,10 @@ answer('analyzeKey', ({ payload, context }) => analysisWithPlan(payload?.issueKe
 // Demo setup: list candidate projects, then run one step at a time.
 resolver.define('setupProjects', async () => listSetupProjects());
 
-resolver.define('setupStep', async ({ payload }) =>
-  runSetupStep({ step: payload?.step, projectKey: payload?.projectKey, siteUrl: payload?.siteUrl })
+// Only Forge can supply the account used for demo assignment. Ignore any
+// account ID a caller sends in the UI payload.
+resolver.define('setupStep', async ({ payload, context }) =>
+  runSetupStep({ step: payload?.step, projectKey: payload?.projectKey, siteUrl: payload?.siteUrl, accountId: context.accountId })
 );
 
 export const handler = resolver.getDefinitions();

@@ -1,11 +1,10 @@
 // The demo setup, as four short steps the UI runs one after another.
 //
-// Each step finishes well inside the 25-second limit for UI-invoked functions,
-// is idempotent (re-running it only fills in what is missing) and returns
-// { summary, log } for the setup page to show.
+// Each step gets its own 25-second resolver budget. Re-running setup fills in
+// missing data and refreshes remote links. Each step returns { summary, log }.
 //
 //   1. schema  - work types, link types, and the project's work type scheme
-//   2. items   - the 36 demo work items (one bulk call)
+//   2. items   - bulk create the demo work items, then try assigning new ones
 //   3. links   - the 38 Jira issue links between them
 //   4. docs    - Confluence design pages, plus remote links for pages and PRs
 import { route } from '@forge/api';
@@ -14,6 +13,7 @@ import { siteOrigin } from '../platform/site.js';
 import { assertProjectKey, searchIssues } from '../jira/search.js';
 import { NODES, EDGES } from '../demo/insulin-pump.js';
 import { NODE_TYPES as T, EDGE_KINDS as E } from '../engine/model.js';
+import { countLabel } from '../engine/display.js';
 import {
   ISSUE_TYPES,
   LINK_TYPES,
@@ -149,13 +149,42 @@ async function stepSchema({ projectKey }) {
 
 // ---------------------------------------------------------------- step 2
 
-async function stepItems({ projectKey }) {
+/** Jira can allow creation but deny assignment. Create with project defaults
+ * first, then try the signed-in account only for keys Jira just returned.
+ * An assignment failure leaves that item's default in place. Never replay
+ * these writes for existing issues, even if setup is run by someone else.
+ */
+async function assignNewDemoItems(keys, accountId) {
+  if (!accountId) return 'Kept Jira defaults because your account was unavailable';
+  const assigned = await mapLimit(keys, CONCURRENCY, async (key) => {
+    try {
+      await jira('Assign demo work item', route`/rest/api/3/issue/${key}/assignee`, {
+        method: 'PUT', body: { accountId },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  return `${assigned.filter(Boolean).length} of ${keys.length} assigned to you`;
+}
+
+/** Even partial bulk responses contain real created issues. Assign those
+ * successes before reporting creation errors so retries can skip them.
+ */
+async function stepItems({ projectKey, accountId }) {
   const project = await getProject(projectKey);
-  const types = planIssueTypes(await jira('List work types', route`/rest/api/3/issuetype`));
+  const [workTypes, existing] = await Promise.all([
+    jira('List work types', route`/rest/api/3/issuetype`),
+    searchProject(project.key, ['summary', 'labels']),
+  ]);
+  const types = planIssueTypes(workTypes);
   if (types.missing.length) throw new Error('Work types are missing: run the "schema" step first.');
 
-  const todo = planItems(NODES, indexDemoIssues(await searchProject(project.key, ['summary', 'labels'])));
-  const log = [];
+  const todo = planItems(NODES, indexDemoIssues(existing));
+  if (!todo.length) return { summary: 'All work items exist', log: [] };
+  const created = [];
+  const errors = [];
   // The bulk endpoint takes up to 50 items per call.
   for (let i = 0; i < todo.length; i += 50) {
     const chunk = todo.slice(i, i + 50);
@@ -166,13 +195,14 @@ async function stepItems({ projectKey }) {
     for (const failure of res.errors ?? []) {
       const node = chunk[failure.failedElementNumber];
       const why = Object.values(failure.elementErrors?.errors ?? {}).concat(failure.elementErrors?.errorMessages ?? []);
-      log.push(`Could not create ${node?.key ?? '?'}: ${why.join('; ') || 'unknown error'}`);
+      errors.push(`Could not create ${node?.key ?? '?'}: ${why.join('; ') || 'unknown error'}`);
     }
-    log.push(`Created ${res.issues?.length ?? 0} work items`);
+    for (const issue of res.issues ?? []) if (issue.key) created.push(issue.key);
   }
-  const failed = log.some((line) => line.startsWith('Could not'));
-  if (failed) throw new Error(log.join('\n'));
-  return { summary: todo.length ? `Created ${todo.length} work items` : 'All work items exist', log };
+  const log = [`Created ${countLabel(created.length, 'work item')}`];
+  if (created.length) log.push(await assignNewDemoItems(created, accountId));
+  if (errors.length) throw new Error([...errors, ...log].join('\n'));
+  return { summary: log.join(' · '), log };
 }
 
 // ---------------------------------------------------------------- step 3
@@ -321,11 +351,11 @@ async function stepDocs({ projectKey, siteUrl }) {
 const HANDLERS = { schema: stepSchema, items: stepItems, links: stepLinks, docs: stepDocs };
 
 /** Run one setup step. Answers { ok, summary, log } or { ok: false, error }. */
-export async function runSetupStep({ step, projectKey, siteUrl }) {
+export async function runSetupStep({ step, projectKey, siteUrl, accountId }) {
   const handler = HANDLERS[step];
   if (!handler) return { ok: false, error: `Unknown setup step "${step}".` };
   try {
-    return { ok: true, ...(await handler({ projectKey, siteUrl })) };
+    return { ok: true, ...(await handler({ projectKey, siteUrl, accountId })) };
   } catch (error) {
     console.error(`setup step ${step} failed`, error);
     return { ok: false, error: String(error?.message ?? error) };

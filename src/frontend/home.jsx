@@ -401,8 +401,9 @@ function SetupView({ projectKey, onFinished }) {
   return (
     <Stack space="space.200">
       <Text>
-        Creates the Aurora Pump demo in this space: a fictional insulin pump with requirements, hazards, risk controls,
-        tests and design documents, all linked. Re-running setup fills in missing items and refreshes remote links.
+        Creates the fictional Aurora Pump demo with linked requirements, hazards, risk controls, tests and design documents.
+        Setup assigns new Jira work items to you when Jira allows it. Otherwise it keeps Jira’s default assignment.
+        Running setup again fills in missing items and refreshes remote links without reassigning existing work.
       </Text>
       <SectionMessage appearance="information" title="Before you start">
         <Text>
