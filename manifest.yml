@@ -9,7 +9,7 @@ modules:
       render: native
       viewportSize: medium
       title: Ripple Trace
-      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+      icon: resource:icons;ripple.svg
   # Project overview, gaps, what-if and demo setup in Apps > Ripple Trace.
   jira:globalPage:
     - key: ripple-trace-home
@@ -18,7 +18,7 @@ modules:
         function: resolver
       render: native
       title: Ripple Trace
-      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+      icon: resource:icons;ripple.svg
   # Rovo agent: answers impact, explanation and gap questions in Rovo chat.
   # Read-only by design: approval stays a human step in the issue panel.
   rovo:agent:
@@ -122,6 +122,8 @@ resources:
     path: src/frontend/home.jsx
   - key: rovo-agent
     path: rovo
+  - key: icons
+    path: static/icons
 permissions:
   scopes:
     - read:jira-work
