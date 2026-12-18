@@ -36,9 +36,9 @@ function Owner({ owner }) {
   const who = owner.accountId ? <User accountId={owner.accountId} /> : <Text>{owner.displayName}</Text>;
   return owner.source === 'teamwork-graph' ? (
     <Tooltip content="Found through Teamwork Graph">
-      <Inline space="space.050" alignBlock="baseline">
+      <Inline space="space.050" alignBlock="baseline" shouldWrap>
         {who}
-        <Lozenge appearance="new">graph</Lozenge>
+        <Lozenge appearance="new">Teamwork Graph</Lozenge>
       </Inline>
     </Tooltip>
   ) : (
