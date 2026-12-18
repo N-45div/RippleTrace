@@ -89,7 +89,7 @@ function changeRow(row) {
       ) },
       { key: 'status', content: row.status },
       { key: 'approval', content: (
-        <Stack space="space.050">
+        <Stack space="space.050" alignInline="start">
           <Lozenge appearance={row.approved ? 'success' : 'moved'}>{row.approved ? 'Approved' : 'Awaiting plan'}</Lozenge>
           {row.approvedOn && <Text>{row.approvedOn}</Text>}
           {row.approved && <Text>{`Independent reviewer · ${row.independent}`}</Text>}

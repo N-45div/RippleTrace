@@ -96,7 +96,7 @@ function TaskLink({ task, result }) {
   const status = result.taskStatuses[task.key];
   const href = new URL(`/browse/${task.key}`, result.root.url).href;
   return (
-    <Stack space="space.050">
+    <Stack space="space.050" alignInline="start">
       <Link href={href} openNewTab>{task.key}</Link>
       <Lozenge appearance={status.done ? 'success' : 'default'}>{status.status}</Lozenge>
     </Stack>
