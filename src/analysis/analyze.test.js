@@ -16,6 +16,7 @@ const hooks = registerHooks({
 const { app, user } = await import('@forge/api');
 const { analyzeIssue } = await import('./analyze.js');
 const { validateChangeClosure } = await import('../gate/check.js');
+const { checkClosureGateAction } = await import('../rovo/actions.js');
 hooks.deregister();
 
 const issue = (id, name, links = [], assignee) => ({
@@ -70,4 +71,21 @@ test('Graph enrichment includes page owners and overlapping teams, skips entirel
   assert.match(failed.deployment.unavailable, /could not be read/);
   assert.equal(failed.teams.unavailable, 1);
   assert.equal(failed.stats.teamworkGraph.failed, failed.stats.teamworkGraph.queries);
+});
+
+test('closure tool resolves an explicit or contextual key as a user without writes or Graph access', async (t) => {
+  const jiraRead = user.requestJira;
+  const calls = [];
+  t.mock.method(user, 'requestJira', async (path, options) => {
+    calls.push([path, options.method]);
+    return jiraRead(path, options);
+  });
+  t.mock.method(app, 'requestJira', assert.fail);
+  const preview = await checkClosureGateAction({ context: { jira: { issueKey: 'AA-1' } } });
+  assert.equal(preview.ready, false);
+  assert.match(preview.blockers[0], /No re-verification plan/);
+  assert.equal((await checkClosureGateAction({ changeKey: 'AA-2' })).applicable, false);
+  assert.match((await checkClosureGateAction({ changeKey: 'invalid!' })).error, /Tell me which change/);
+  assert.ok(calls.every(([path, method]) => method === 'GET' || (method === 'POST' && path.endsWith('/bulkfetch'))));
+  assert.equal(app.requestJira.mock.callCount(), 0);
 });

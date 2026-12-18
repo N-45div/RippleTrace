@@ -87,7 +87,7 @@ resolver.define('setupStep', async ({ payload }) =>
 export const handler = resolver.getDefinitions();
 
 // Rovo agent actions (see manifest.yml rovo:agent and action modules).
-export { analyzeImpactAction, explainItemAction, findGapsAction } from './rovo/actions.js';
+export { analyzeImpactAction, explainItemAction, findGapsAction, checkClosureGateAction } from './rovo/actions.js';
 
 // Jira workflow validator: blocks closing a change request until its
 // re-verification is approved and done (see manifest jira:workflowValidator).

@@ -10,7 +10,7 @@ modules:
       viewportSize: medium
       title: Ripple Trace
       icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
-  # App page in Jira (Apps > Ripple Trace). Hosts the demo setup for now.
+  # Project overview, gaps, what-if and demo setup in Apps > Ripple Trace.
   jira:globalPage:
     - key: ripple-trace-home
       resource: home
@@ -34,6 +34,15 @@ modules:
         - analyze-impact
         - explain-item
         - find-gaps
+        - check-closure-gate
+  rovo:mcp:
+    - key: ripple-trace-tools
+      name: Ripple Trace
+      tools:
+        - analyze-impact
+        - explain-item
+        - find-gaps
+        - check-closure-gate
   action:
     - key: analyze-impact
       name: Analyse change impact
@@ -73,6 +82,17 @@ modules:
           type: string
           required: false
           description: Key of the Jira space to scan, e.g. AUR. Leave empty to use the space being viewed.
+    - key: check-closure-gate
+      name: Check the closure gate
+      function: actionCheckClosure
+      actionVerb: GET
+      description: Preview the Ripple Trace closure gate for a Change Request. Returns readiness, blockers, uncovered items and the live status of outstanding plan tasks.
+      inputs:
+        changeKey:
+          title: Change key
+          type: string
+          required: false
+          description: Change Request key such as AUR-2 or CR-1. Leave empty to use the current work item.
   # Workflow gate. A Jira admin adds this validator to the transition that
   # closes a change request (e.g. "Done"). Jira then blocks closing until the
   # re-verification plan is approved, still covers the impact, and every plan
@@ -93,6 +113,8 @@ modules:
       handler: index.explainItemAction
     - key: actionFindGaps
       handler: index.findGapsAction
+    - key: actionCheckClosure
+      handler: index.checkClosureGateAction
 resources:
   - key: panel
     path: src/frontend/panel.jsx
@@ -122,6 +144,13 @@ permissions:
     - read:graph:user:atlassian
     - read:graph:team:atlassian
 app:
+  rovo:
+    tag: ripple
+    description: Trace change impact, explain links, find gaps and preview Jira closure gates.
+    keywords:
+      - traceability
+      - change impact
+      - verification
   runtime:
     name: nodejs24.x
     memoryMB: 256

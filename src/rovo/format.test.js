@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { itemRef, projectRef, formatAnalysis, explainItem, formatGaps } from './format.js';
+import { itemRef, projectRef, formatAnalysis, explainItem, formatGaps, formatClosure } from './format.js';
+import { closureDecision } from '../gate/decide.js';
 import { computeImpact } from '../engine/impact.js';
 import { createMemoryProvider } from '../engine/memory-provider.js';
 import { findGaps } from '../engine/gaps.js';
@@ -27,6 +28,8 @@ async function demoAnalysis(root = 'CR-1') {
 }
 
 test('item and project references are validated strictly', () => {
+  assert.equal(itemRef(), null);
+  assert.equal(projectRef(null), null);
   assert.equal(itemRef(' srs-1 '), 'SRS-1');
   assert.equal(itemRef('SDD-4.2'), 'SDD-4.2');
   assert.equal(itemRef('AUR-12'), 'AUR-12');
@@ -82,4 +85,52 @@ test('gaps answer lists coverage and each gap', async () => {
   });
   assert.equal(answer.coverage.riskControlsVerified, '4/5');
   assert.deepEqual(answer.gaps.map((g) => g.item), ['RC-5', 'SRS-8']);
+});
+
+test('closure previews relay actual blockers, hide remote keys and distinguish non-change items', async () => {
+  const analysis = await demoAnalysis();
+  const missing = formatClosure(analysis, closureDecision(analysis, null, new Map()));
+  assert.equal(missing.ready, false);
+  assert.match(missing.blockers[0], /No re-verification plan/);
+  const page = analysis.impacted.find((item) => item.type === 'designPage' && !item.conditional);
+  page.key = 'page:987';
+  const blank = formatClosure(analysis, closureDecision(analysis, {}, new Map()));
+  assert.match(blank.blockers[0], /items have no task/);
+  assert.doesNotMatch(JSON.stringify(blank), /page:987/);
+  assert.ok(blank.uncovered.some((label) => label.includes(page.title)));
+  assert.equal(formatClosure(await demoAnalysis('RC-1')).applicable, false);
+  assert.equal(formatClosure({ root: { key: 'AA-1' } }).applicable, false);
+});
+
+test('closure shows open task names and readiness after the same plan is completed', async () => {
+  const analysis = await demoAnalysis();
+  const tasks = analysis.impacted.filter((item) => !item.conditional).map((i, index) => ({ key: `AA-${index}`, itemKey: i.key }));
+  const status = new Map(tasks.map((task) => [task.key, { done: true }]));
+  const preview = () => formatClosure(analysis, closureDecision(analysis, { tasks }, status));
+  assert.equal(preview().ready, true);
+  status.delete('AA-1');
+  const blocked = preview();
+  assert.equal(blocked.ready, false);
+  assert.deepEqual(blocked.openTasks, [{ key: 'AA-1', status: 'not found' }]);
+  assert.equal(blocked.done, blocked.tasks - 1);
+  assert.match(blocked.blockers[0], /is not done/);
+});
+
+test('sparse plans and conditional answers carry no invented owner, status or coverage', async () => {
+  const analysis = await demoAnalysis();
+  analysis.impacted[0].owner = null;
+  analysis.impacted[0].title = null;
+  analysis.summary.safetyRelevant = false;
+  const result = formatAnalysis(analysis, {});
+  assert.match(result.summary, /Safety-relevant: no/);
+  assert.equal(result.approvedPlan.tasks, 0);
+  assert.equal(result.approvedPlan.record, undefined);
+  assert.equal(result.definitelyAffected[0].owner, undefined);
+  assert.equal(explainItem(analysis, 'TC-11').onlyIfChanged, 'SRS-10');
+  const scan = formatGaps({
+    coverage: { requirements: { total: 0 }, riskControls: { total: 0 }, hazards: { total: 0 } },
+    gaps: [], suspectTests: [{ labelOnly: true }, { outstanding: 2 }],
+  });
+  assert.equal(scan.coverage.hazardsWithRiskControl, 'n/a');
+  assert.deepEqual(scan.suspectTests.map((test) => test.outstanding), ['unknown', 2]);
 });

@@ -13,7 +13,9 @@ import { demoKeyOf } from '../setup/plan.js';
 import { analyzeIssue } from '../analysis/analyze.js';
 import { findProjectGaps } from '../analysis/gaps-live.js';
 import { readPlan } from '../plan/store.js';
-import { itemRef, projectRef, formatAnalysis, explainItem, formatGaps } from './format.js';
+import { closureFor } from '../gate/check.js';
+import { NODE_TYPES } from '../engine/model.js';
+import { itemRef, projectRef, formatAnalysis, explainItem, formatGaps, formatClosure } from './format.js';
 
 /** Site origin from the product context (e.g. the issue URL), if any. */
 function siteFrom(payload) {
@@ -83,4 +85,17 @@ export const findGapsAction = safely('find-gaps', async (payload) => {
   const project = projectRef(payload?.projectKey) ?? projectRef(payload?.context?.jira?.projectKey);
   if (!project) return { error: 'Tell me which Jira space to scan, e.g. "AUR".' };
   return formatGaps(await findProjectGaps(project, siteFrom(payload)));
+});
+
+/** Match the validator's Jira-only coverage check, but always as the user.
+ * The user's issue visibility may differ from the validator's. A preview
+ * cannot grant permission to transition or guarantee the workflow outcome.
+ */
+export const checkClosureGateAction = safely('check-closure-gate', async (payload) => {
+  const change = await changeKeyFrom(payload, 'changeKey');
+  if (change.error) return { error: change.error };
+  const analysis = await analyzeIssue(change.key, siteFrom(payload), undefined);
+  if (analysis.root.type !== NODE_TYPES.CHANGE_REQUEST) return formatClosure(analysis);
+  const plan = await readPlan(change.key);
+  return formatClosure(analysis, await closureFor(analysis, plan));
 });
