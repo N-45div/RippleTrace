@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ACTIONS, RULESET_VERSION, NODE_TYPES } from './model.js';
+import { labelOf } from './display.js';
 import { rulesFor } from './rules.js';
 
 const DEFAULT_MAX_DEPTH = 4;
@@ -97,17 +98,6 @@ export async function computeImpact(rootKey, provider, options = {}) {
   };
 }
 
-// How a node is named in the human-readable "why" texts. Work items go by
-// their Jira key. Design pages go by their title, because their key
-// (page:5865473) means nothing to a reader; so do pull requests found through
-// Teamwork Graph (key pr:<ari>). Only `why` uses this, and `why` is not part
-// of the fingerprint, so wording changes never look like drift.
-function labelOf(node) {
-  if (node.type === NODE_TYPES.DESIGN_PAGE) return node.title ? `page "${node.title}"` : 'a design page';
-  if (node.type === NODE_TYPES.PULL_REQUEST && node.key.startsWith('pr:')) return node.title || 'a pull request';
-  return node.key;
-}
-
 function makeItem(node, { action, conditional, via, depth, path, why }) {
   const meta = ACTIONS[action];
   return {
@@ -196,7 +186,7 @@ function summarize(impacted) {
     conditional: impacted.filter((i) => i.conditional).length,
     byAction,
     safetyRelevant: impacted.some((i) => i.action === 'SAFETY' && !i.conditional),
-    owners: [...owners.values()].sort((a, b) => b.items - a.items || naturalCompare(a.displayName, b.displayName)),
+    owners: [...owners.values()].sort((a, b) => b.items - a.items || naturalCompare(a.displayName ?? a.accountId, b.displayName ?? b.accountId)),
   };
 }
 

@@ -90,7 +90,7 @@ export function explainItem(analysis, ref) {
     };
   }
   return {
-    item: `${item.key}: ${item.title}`,
+    item: NOT_WORK_ITEMS.has(item.type) ? item.title : `${item.key}: ${item.title}`,
     affected: true,
     action: item.actionLabel,
     definite: !item.conditional,

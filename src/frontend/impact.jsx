@@ -2,8 +2,9 @@
 // panel (this work item) and the Ripple Trace page (what-if on any item), so
 // both show a ripple the same way.
 import React from 'react';
-import { DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Strong, Text, Tooltip, User } from '@forge/react';
+import { DynamicTable, Heading, Inline, Link, Lozenge, ProgressBar, SectionMessage, Stack, Strong, Text, Tooltip, User } from '@forge/react';
 import { NODE_TYPES } from '../engine/model.js';
+import { labelOf } from '../engine/display.js';
 
 // Lozenge colour per action, strongest first (see engine/model.js ACTIONS).
 export const ACTION_STYLE = {
@@ -19,9 +20,9 @@ const IMPACT_HEAD = {
   cells: [
     { key: 'action', content: 'Action' },
     { key: 'item', content: 'Item' },
-    { key: 'type', content: 'Type' },
+    { key: 'why', content: 'Reason and trace path' },
     { key: 'owner', content: 'Owner' },
-    { key: 'why', content: 'Why' },
+    { key: 'task', content: 'Plan Task' },
   ],
 };
 
@@ -46,7 +47,7 @@ function Owner({ owner }) {
 
 /** A link to an item if it has a URL, otherwise its title. */
 export function ItemLink({ item }) {
-  const label = item.title || item.key;
+  const label = item.title || labelOf(item);
   return item.url ? (
     <Link href={item.url} openNewTab>
       {label}
@@ -56,8 +57,34 @@ export function ItemLink({ item }) {
   );
 }
 
-/** One row of the impact table. */
-function impactRow(item) {
+function TracePath({ item }) {
+  return (
+    <Stack space="space.050">
+      <Text>{item.why}</Text>
+      <Inline space="space.050" shouldWrap>
+        {item.trail.map((step, index) => (
+          <Inline key={index} space="space.050">
+            {index > 0 && <Text>→</Text>}
+            {item.trailUrls[index] ? <Link href={item.trailUrls[index]} openNewTab>{step}</Link> : <Text>{step}</Text>}
+          </Inline>
+        ))}
+      </Inline>
+    </Stack>
+  );
+}
+
+function TaskLink({ task, result }) {
+  const status = result.taskStatuses[task.key];
+  const href = new URL(`/browse/${task.key}`, result.root.url).href;
+  return (
+    <Stack space="space.050">
+      <Link href={href} openNewTab>{task.key}</Link>
+      <Lozenge appearance={status.done ? 'success' : 'default'}>{status.status}</Lozenge>
+    </Stack>
+  );
+}
+
+function impactRow(item, task, result) {
   const label = item.conditional ? `${item.actionLabel} (if ${item.via} changes)` : item.actionLabel;
   return {
     key: item.key,
@@ -72,10 +99,10 @@ function impactRow(item) {
           </Tooltip>
         ),
       },
-      { key: 'item', content: <ItemLink item={item} /> },
-      { key: 'type', content: item.typeLabel },
+      { key: 'item', content: <Stack><ItemLink item={item} /><Text>{item.typeLabel}</Text></Stack> },
+      { key: 'why', content: <TracePath item={item} /> },
       { key: 'owner', content: <Owner owner={item.owner} /> },
-      { key: 'why', content: item.why },
+      { key: 'task', content: task ? <TaskLink task={task} result={result} /> : item.conditional ? 'Conditional' : 'No task' },
     ],
   };
 }
@@ -119,8 +146,7 @@ export function ImpactSummary({ result }) {
       {summary.safetyRelevant && (
         <SectionMessage appearance="warning" title="Safety-relevant change">
           <Text>
-            Risk controls or hazards are affected. Re-assess risk before release (supports evidence for IEC 62304
-            §7.4).
+            Re-assess affected risk controls and hazards before release. Ripple Trace supports evidence for IEC 62304 §7.4 and §8.2 change control.
           </Text>
         </SectionMessage>
       )}
@@ -128,9 +154,56 @@ export function ImpactSummary({ result }) {
   );
 }
 
-/** The per-item table: action, item, type and the reason it is affected. */
-export function ImpactTable({ items }) {
-  return items.length > 0 ? <DynamicTable head={IMPACT_HEAD} rows={items.map(impactRow)} /> : null;
+/** Keep tasks from earlier approvals visible even when their item disappeared. */
+export function PlanProgress({ result }) {
+  const { plan, planMatches, progress, drift } = result;
+  if (!plan) return null;
+  const retained = (plan.tasks ?? []).filter((task) => drift.removed.includes(task.itemKey));
+  return (
+    <Stack space="space.100">
+      {!planMatches && (
+        <SectionMessage appearance="warning" title="Impact changed since approval">
+          <Text>{`Fingerprint ${plan.fingerprint.slice(0, 12)} changed to ${result.fingerprint.slice(0, 12)}. Review the impact before re-approving in the issue panel. Existing tasks are kept.`}</Text>
+          {drift.added.length > 0 && <Text><Strong>Newly in scope</Strong> · {drift.addedLabels.join(', ')}</Text>}
+          {drift.removed.length > 0 && <Text><Strong>Outside current task scope</Strong> · {drift.removedLabels.join(', ')}</Text>}
+          {!drift.added.length && !drift.removed.length && (
+            <Text>The task list is unchanged. Review the trace paths, actions and conditional items.</Text>
+          )}
+        </SectionMessage>
+      )}
+      <Text><Strong>Plan progress</Strong> · {progress.done} of {progress.total} tasks done</Text>
+      <ProgressBar value={progress.ratio} appearance={progress.ratio === 1 ? 'success' : 'default'} ariaLabel="Plan tasks done" />
+      {retained.length > 0 && (
+        <Inline space="space.150" shouldWrap>
+          <Text>Retained tasks outside current scope</Text>
+          {retained.map((task) => <TaskLink key={task.key} task={task} result={result} />)}
+        </Inline>
+      )}
+    </Stack>
+  );
+}
+
+export function ImpactTable({ result }) {
+  const tasks = new Map((result.plan?.tasks ?? []).map((task) => [task.itemKey, task]));
+  const rows = result.impacted.map((item) => impactRow(item, tasks.get(item.key), result));
+  return rows.length ? <DynamicTable head={IMPACT_HEAD} rows={rows} /> : null;
+}
+
+export function OwnersAndTeams({ result }) {
+  const { owners, total } = result.summary;
+  const unassigned = total - owners.reduce((sum, owner) => sum + owner.items, 0);
+  return (
+    <Stack space="space.150">
+      <Heading as="h3">Owners of affected items</Heading>
+      <Text>{`${total} items including conditional reviews · ${unassigned} without a known owner`}</Text>
+      {owners.map((owner) => (
+        <Inline key={owner.accountId ?? owner.displayName} space="space.100" alignBlock="center">
+          <Owner owner={owner} />
+          <Text>{`${owner.items} affected item${owner.items === 1 ? '' : 's'}`}</Text>
+        </Inline>
+      ))}
+    </Stack>
+  );
 }
 
 /** Shown when the chosen item cannot start an analysis (e.g. a bug or a test). */

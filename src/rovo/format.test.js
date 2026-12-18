@@ -66,6 +66,12 @@ test('explain says plainly when an item is not affected', async () => {
   assert.match(answer.result, /not affected/);
 });
 
+test('explanations use page titles and handle unsupported roots', () => {
+  const page = { key: 'page:999', title: 'SDD-4.2: Design', type: 'designPage' };
+  assert.equal(explainItem({ supported: true, changed: [], impacted: [page] }, 'SDD-4.2').item, page.title);
+  assert.match(explainItem({ supported: false, root: { key: 'AA-1' } }, 'TC-1').result, /work item/);
+});
+
 test('gaps answer lists coverage and each gap', async () => {
   const gaps = await findGaps(createMemoryProvider(DEMO_GRAPH));
   const answer = formatGaps({

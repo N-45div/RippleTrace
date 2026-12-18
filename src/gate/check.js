@@ -13,6 +13,7 @@
 import { route } from '@forge/api';
 import { jira, runAsApp } from '../platform/rest.js';
 import { analyzeIssue } from '../analysis/analyze.js';
+import { taskStatus } from '../plan/progress.js';
 import { readPlan } from '../plan/store.js';
 import { nodeTypeOfIssueType } from '../jira/schema.js';
 import { NODE_TYPES as T } from '../engine/model.js';
@@ -34,18 +35,15 @@ export async function readTaskStatuses(taskKeys) {
       body: { issueIdsOrKeys: taskKeys.slice(i, i + BULK_LIMIT), fields: ['status'] },
     });
     for (const issue of answer.issues ?? []) {
-      const status = issue.fields?.status;
-      // statusCategory "done" covers every workflow's final statuses
-      // (Done, Closed, Resolved, ...), whatever they are called.
-      statuses.set(issue.key, { done: status?.statusCategory?.key === 'done', status: status?.name ?? 'unknown' });
+      statuses.set(issue.key, taskStatus(issue));
     }
   }
   return statuses;
 }
 
 /** The gate decision for an analysed change (see decide.js). */
-export async function closureFor(analysis, plan) {
-  const statuses = plan ? await readTaskStatuses((plan.tasks ?? []).map((t) => t.key)) : new Map();
+export async function closureFor(analysis, plan, taskStatuses) {
+  const statuses = taskStatuses ?? await readTaskStatuses((plan?.tasks ?? []).map((t) => t.key));
   return closureDecision(analysis, plan, statuses);
 }
 

@@ -9,8 +9,9 @@ import { jira } from '../platform/rest.js';
 import { siteOrigin } from '../platform/site.js';
 import { createJiraGraphProvider, ISSUE_FIELDS } from '../jira/graph-provider.js';
 import { twgQueryAll, QUERIES, workItemAri, pageAri } from '../twg/client.js';
+import { displayItems } from '../engine/display.js';
 import { computeImpact } from '../engine/impact.js';
-import { NODE_TYPES as T, NODE_TYPE_LABELS, RULESET_VERSION, EDGE_LABELS } from '../engine/model.js';
+import { NODE_TYPES as T, NODE_TYPE_LABELS, RULESET_VERSION } from '../engine/model.js';
 
 // The engine looks at most this many hops away from the change. Preloading
 // one more layer means every neighbour the engine asks about is cached.
@@ -69,34 +70,6 @@ async function pageOwners(cloudId, pageId, twgStats) {
   return r.nodes.filter((n) => n.__typename === 'AtlassianUser');
 }
 
-/** Slim an engine item down to what the UI shows (the full path stays in the fingerprint). */
-function forDisplay(item) {
-  return {
-    key: item.key,
-    type: item.type,
-    typeLabel: NODE_TYPE_LABELS[item.type] ?? 'Item',
-    title: item.title,
-    url: item.url,
-    owner: item.owner,
-    action: item.action,
-    actionLabel: item.actionLabel,
-    // Short verb for plan task titles ("Re-verify", "Re-review"); null for
-    // the changed items themselves, which need no task.
-    taskVerb: item.taskVerb,
-    reference: item.reference,
-    // 'teamwork-graph' for pull requests found through Teamwork Graph. The
-    // workflow gate cannot query the graph, so it needs to tell them apart.
-    source: item.source ?? 'jira',
-    conditional: item.conditional,
-    via: item.via,
-    depth: item.depth,
-    why: item.why,
-    // The chain of links behind this item, e.g. ["AUR-5 implements AUR-20",
-    // "AUR-20 mitigates AUR-17"]. Each step reads from the item reached so far.
-    trail: item.path.map((step) => `${step.from} ${EDGE_LABELS[step.kind]?.[step.dir] ?? step.kind} ${step.to}`),
-  };
-}
-
 /**
  * Analyse the impact of changing `issueKey`.
  * Answers { supported: false, root } for item types that cannot start an
@@ -124,8 +97,7 @@ export async function analyzeIssue(issueKey, siteUrl, cloudId) {
     supported: true,
     ruleset: RULESET_VERSION,
     root: { ...result.root, typeLabel: NODE_TYPE_LABELS[result.root.type] },
-    changed: result.changed.map(forDisplay),
-    impacted: result.impacted.map(forDisplay),
+    ...displayItems(result),
     summary: result.summary,
     fingerprint: result.fingerprint,
     stats: { workItemsRead: loaded, ms: Date.now() - started, teamworkGraph: twg },

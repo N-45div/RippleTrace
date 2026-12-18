@@ -5,13 +5,12 @@
 // and documents need review, and why (the link path behind each item).
 //
 // UI Kit renders natively inside Jira, so only components exported by
-// @forge/react may be used (no <div>, <span>, etc.). Data comes from backend
+// @forge/react may be used. Data comes from backend
 // resolver functions, called with `invoke` from @forge/bridge.
 import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
-  DynamicTable,
   Inline,
   Link,
   Lozenge,
@@ -32,12 +31,8 @@ import ForgeReconciler, {
   User,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
-import { ImpactSummary, ImpactTable, NotAnalysable, provenance } from './impact.jsx';
+import { ImpactSummary, ImpactTable, OwnersAndTeams, PlanProgress, NotAnalysable, provenance } from './impact.jsx';
 
-/**
- * Approval state: approve the plan (with confirmation), show an approved
- * plan, or warn that the impact drifted since it was approved.
- */
 /**
  * Whether the change may be closed, as the workflow gate will decide it.
  * Shown under an approved plan so nobody is surprised by a blocked transition.
@@ -108,13 +103,7 @@ function PlanSection({ result, onApproved }) {
         </SectionMessage>
       )}
       {plan && <ClosureStatus gate={result.gate} />}
-      {plan && !planMatches && (
-        <SectionMessage appearance="warning" title="Impact changed since the plan was approved">
-          <Text>
-            {`The links behind this analysis changed after approval on ${plan.approvedAt.slice(0, 10)} (fingerprint ${plan.fingerprint.slice(0, 12)} is now ${result.fingerprint.slice(0, 12)}). Review the items below and approve again; existing tasks are kept.`}
-          </Text>
-        </SectionMessage>
-      )}
+
       {(!plan || !planMatches || plan.recordError) && (
         <Inline space="space.100" alignBlock="center">
           {approveButton(plan ? 'Re-approve plan' : 'Approve re-verification plan')}
@@ -156,7 +145,7 @@ function PlanSection({ result, onApproved }) {
   );
 }
 
-function ImpactView() {
+function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -189,97 +178,37 @@ function ImpactView() {
   }
   if (!result.supported) return <NotAnalysable root={result.root} />;
 
-  return (
-    <Stack space="space.200">
-      <ImpactSummary result={result} />
-      <PlanSection result={result} onApproved={run} />
-      <ImpactTable items={result.impacted} />
-      <Inline space="space.100" alignBlock="center" shouldWrap>
-        <Button appearance="subtle" onClick={run} isDisabled={loading}>
-          {loading ? 'Re-running…' : 'Re-run'}
-        </Button>
-        <Text>{provenance(result)}</Text>
-      </Inline>
-    </Stack>
-  );
-}
-
-// ---------------------------------------------------------------- diagnostics
-
-const PROBE_HEAD = {
-  cells: [
-    { key: 'query', content: 'Teamwork Graph query' },
-    { key: 'status', content: 'Status' },
-    { key: 'count', content: 'Results' },
-    { key: 'detail', content: 'Detail' },
-  ],
-};
-
-/** Checks which Teamwork Graph queries work for this user on this site. */
-function DiagnosticsView() {
-  const [report, setReport] = useState(null);
-  const [error, setError] = useState(null);
-  const [running, setRunning] = useState(false);
-
-  const run = async () => {
-    setRunning(true);
-    setError(null);
-    try {
-      setReport(await invoke('twgProbe'));
-    } catch (e) {
-      setError(String(e?.message ?? e));
-    }
-    setRunning(false);
-  };
-
-  const rows = (report?.results ?? []).map((r) => ({
-    key: r.name,
-    cells: [
-      { key: 'query', content: r.name },
-      { key: 'status', content: <Lozenge appearance={r.ok ? 'success' : 'removed'}>{r.ok ? 'ok' : 'failed'}</Lozenge> },
-      { key: 'count', content: String(r.count) },
-      { key: 'detail', content: r.error ?? '' },
-    ],
-  }));
-
-  return (
-    <Stack space="space.100">
-      <Button onClick={run} isDisabled={running}>
-        {running ? 'Checking…' : 'Check Teamwork Graph'}
-      </Button>
-      {error && (
-        <SectionMessage appearance="error" title="Check failed">
-          <Text>{error}</Text>
-        </SectionMessage>
-      )}
-      {report && <DynamicTable head={PROBE_HEAD} rows={rows} />}
-    </Stack>
-  );
-}
-
-function App() {
+  // Keep the analysis above the tabs. Switching tabs should neither repeat
+  // network requests nor show owners from a different run.
   return (
     <Tabs id="ripple-trace-tabs">
       <TabList>
         <Tab>Impact</Tab>
-        <Tab>Diagnostics</Tab>
+        <Tab>Owners &amp; Teams</Tab>
       </TabList>
       <TabPanel>
         <Box paddingBlock="space.100">
-          <ImpactView />
+          <Stack space="space.200">
+            <ImpactSummary result={result} />
+            <PlanProgress result={result} />
+            <PlanSection result={result} onApproved={run} />
+            <ImpactTable result={result} />
+            <Inline space="space.100" alignBlock="center" shouldWrap>
+              <Button appearance="subtle" onClick={run} isDisabled={loading}>
+                {loading ? 'Re-running…' : 'Re-run'}
+              </Button>
+              <Text>{provenance(result)}</Text>
+            </Inline>
+          </Stack>
         </Box>
       </TabPanel>
       <TabPanel>
         <Box paddingBlock="space.100">
-          <DiagnosticsView />
+          <OwnersAndTeams result={result} />
         </Box>
       </TabPanel>
     </Tabs>
   );
 }
 
-ForgeReconciler.render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+ForgeReconciler.render(<App />);
