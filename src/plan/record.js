@@ -2,7 +2,7 @@
 // Confluence audit record. No network calls here, so it is unit tested.
 import { xmlEscape } from '../setup/plan.js';
 import { labelOf } from '../engine/display.js';
-import { graphNotes } from '../engine/context.js';
+import { graphNotes, teamPreview } from '../engine/context.js';
 import { reviewerStatus } from './reviewer.js';
 
 export const PLAN_PROPERTY = 'rippletrace.plan';
@@ -63,6 +63,7 @@ export function recordBody(analysis, approval, siteUrl) {
   const s = analysis.summary;
   const graph = analysis.stats?.teamworkGraph;
   const { deploymentNote, teamNote, visibility } = graphNotes(analysis);
+  const { groups, more } = teamPreview(analysis.teams);
   const context = graph?.queries
     ? `${graph.queries} queries, ${graph.failed} incomplete or failed. Found ${graph.pullRequests} linked pull requests and ${graph.pageOwners} page owners.`
     : 'Teamwork Graph context unavailable.';
@@ -102,7 +103,8 @@ export function recordBody(analysis, approval, siteUrl) {
     deploymentNote ? `<p>${esc(deploymentNote)}</p>` : '',
     ...(analysis.deployment?.deployments ?? []).map((d) =>
       `<p>${link(d.url, d.name)} · ${esc(d.environment || 'Unknown environment')} · ${esc(d.state)} · ${esc(d.keys.join(', '))}</p>`),
-    ...(analysis.teams?.groups ?? []).map((team) => `<p>Team ${esc(team.name)} · ${team.items} affected items</p>`),
+    ...groups.map((team) => `<p>${esc(team.name)} · ${team.items} affected items</p>`),
+    more ? `<p>${esc(more)}</p>` : '',
     teamNote ? `<p>${esc(teamNote)}</p>` : '',
     visibility ? `<p>${esc(visibility)}</p>` : '',
     '<h2>Summary</h2>',

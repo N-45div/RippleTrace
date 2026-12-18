@@ -82,6 +82,16 @@ test('record escapes trace paths and owners, records review, supersession and Gr
   assert.match(JSON.stringify(taskDescription(item, analysis)), /https:\/\/example.org/);
 });
 
+test('the record shows five team names verbatim and counts the rest once', async () => {
+  const analysis = await demoAnalysis();
+  analysis.teams = { groups: Array.from({ length: 20 }, (_, i) => ({ name: i ? 'Group ' + i : 'Team Atlas', items: 1 })) };
+  const body = recordBody(analysis, { approvedAt: '2026-12-18' }, '');
+  assert.match(body, /<p>Team Atlas · /);
+  assert.doesNotMatch(body, /Team Team Atlas|Group 5/);
+  assert.equal(body.match(/<p>Group /g).length, 4);
+  assert.equal(body.match(/and 15 more teams/g).length, 1);
+});
+
 test('records tolerate missing reviewer data and empty tables without exposing internal identifiers', async () => {
   const analysis = await demoAnalysis();
   const item = { ...analysis.impacted[0], type: 'designPage', key: 'page:999', owner: null, taskVerb: null, title: '' };

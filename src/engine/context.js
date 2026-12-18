@@ -84,6 +84,17 @@ export function teamRollup(owners, memberships) {
   return { groups, unavailable, ownerCount: owners.length };
 }
 
+/** The rollup already ranks teams by affected item count, then name.
+ * Keep the full result available to callers while limiting both the
+ * Owners & Teams tab and the Confluence record to the same five rows.
+ */
+export function teamPreview(teams) {
+  const all = teams?.groups ?? [];
+  const groups = all.slice(0, 5);
+  const remaining = all.length - groups.length;
+  return { groups, more: remaining ? `and ${remaining} more team${remaining === 1 ? '' : 's'}` : null };
+}
+
 /** Reuse the same evidence wording in UI Kit and the Confluence snapshot.
  * Empty results say what the user could see. Explain that limit just once
  * even when both connections were empty. No owner means no lookup ran.

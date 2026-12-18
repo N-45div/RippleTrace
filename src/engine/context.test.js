@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deploymentContext, deploymentKeys, graphNotes, teamRollup } from './context.js';
+import { deploymentContext, deploymentKeys, graphNotes, teamPreview, teamRollup } from './context.js';
 
 const complete = (...nodes) => ({ ok: true, complete: true, nodes });
 const deployment = (id, state, type = 'PRODUCTION') => ({
@@ -65,6 +65,22 @@ test('teams are deduplicated per owner and sorted by workload, then by name', ()
   assert.match(graphNotes({ teams }).teamNote, /Some team memberships could not be read/);
   const empty = teamRollup(owners, new Map([['one', complete()], ['two', { ok: false, nodes: [qa] }]]));
   assert.equal(empty.unavailable, 2);
+});
+
+test('the five busiest teams are shown with a count of the remaining visible teams', () => {
+  const nodes = Array.from({ length: 20 }, (_, index) => ({
+    id: String(index), __typename: 'AtlassianTeam', displayName: 'Team ' + String.fromCharCode(65 + index),
+  }));
+  const teams = teamRollup([{ accountId: 'one', items: 1 }, { accountId: 'two', items: 2 }], new Map([
+    ['one', complete(...nodes)], ['two', complete(nodes[19])],
+  ]));
+  const { groups, more } = teamPreview(teams);
+  assert.deepEqual(groups.map((g) => g.name), ['Team T', 'Team A', 'Team B', 'Team C', 'Team D']);
+  assert.equal(more, 'and 15 more teams');
+  assert.equal(teams.groups.length, 20);
+  assert.equal(teamPreview({ groups: teams.groups.slice(0, 6) }).more, 'and 1 more team');
+  assert.equal(teamPreview({ groups }).more, null);
+  assert.deepEqual(teamPreview(), { groups: [], more: null });
 });
 
 test('empty Graph results share one visibility note and skipped or failed reads stay distinct', () => {

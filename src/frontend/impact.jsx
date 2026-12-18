@@ -5,7 +5,7 @@ import React from 'react';
 import { DynamicTable, Heading, Inline, Link, Lozenge, ProgressBar, SectionMessage, Stack, Strong, Text, Tooltip, User } from '@forge/react';
 import { NODE_TYPES } from '../engine/model.js';
 import { labelOf } from '../engine/display.js';
-import { graphNotes } from '../engine/context.js';
+import { graphNotes, teamPreview } from '../engine/context.js';
 
 // Lozenge colour per action, strongest first (see engine/model.js ACTIONS).
 export const ACTION_STYLE = {
@@ -241,6 +241,7 @@ export function ImpactTable({ result }) {
 export function OwnersAndTeams({ result, showNotice = true }) {
   const { owners, total } = result.summary;
   const { teams, deployment } = result;
+  const { groups, more } = teamPreview(teams);
   const { deploymentNote, teamNote, visibility } = graphNotes(result);
   const unassigned = total - owners.reduce((sum, owner) => sum + owner.items, 0);
   return (
@@ -254,15 +255,16 @@ export function OwnersAndTeams({ result, showNotice = true }) {
         </Inline>
       ))}
       {teams && <Heading as="h3">Atlassian Teams</Heading>}
-      {teams?.groups.length > 0 && (
+      {groups.length > 0 && (
         <Stack space="space.100">
           <Text>Teamwork Graph memberships can overlap. One item may appear under several teams.</Text>
-          {teams.groups.map((team) => (
+          {groups.map((team) => (
             <Inline key={team.id} space="space.100" alignBlock="center" shouldWrap>
               <Text><Strong>{team.name}</Strong> · {team.items} affected</Text>
               {team.owners.map((accountId) => <User key={accountId} accountId={accountId} />)}
             </Inline>
           ))}
+          {more && <Text>{more}</Text>}
         </Stack>
       )}
       {teamNote && <Text>{teamNote}</Text>}
