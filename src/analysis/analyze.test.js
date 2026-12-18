@@ -15,6 +15,8 @@ const hooks = registerHooks({
 });
 const { app, user } = await import('@forge/api');
 const { analyzeIssue } = await import('./analyze.js');
+const { changeRequests } = await import('./overview-live.js');
+const { findProjectGaps } = await import('./gaps-live.js');
 const { validateChangeClosure } = await import('../gate/check.js');
 const { checkClosureGateAction } = await import('../rovo/actions.js');
 hooks.deregister();
@@ -88,4 +90,29 @@ test('closure tool resolves an explicit or contextual key as a user without writ
   assert.match((await checkClosureGateAction({ changeKey: 'invalid!' })).error, /Tell me which change/);
   assert.ok(calls.every(([path, method]) => method === 'GET' || (method === 'POST' && path.endsWith('/bulkfetch'))));
   assert.equal(app.requestJira.mock.callCount(), 0);
+});
+
+test('project views request plan properties and fetch task status in bounded batches', async (t) => {
+  const tasks = Array.from({ length: 101 }, (_, i) => ({ key: `AA-${i + 4}`, action: 'REVERIFY', itemKey: 'AA-3' }));
+  const root = { ...issues[0], properties: { 'rippletrace.plan': { tasks } } };
+  const testCase = { ...issues[2], fields: { ...issues[2].fields, labels: ['suspect'] } };
+  const batches = [];
+  t.mock.method(user, 'requestJira', async (path, { body }) => {
+    const request = JSON.parse(body);
+    if (path.endsWith('/search/jql')) {
+      assert.deepEqual(request.properties, ['rippletrace.plan']);
+      return reply({ issues: request.fields.includes('labels') ? [root, testCase] : [root] });
+    }
+    assert.ok(path.endsWith('/bulkfetch'));
+    batches.push(request.issueIdsOrKeys.length);
+    return reply({ issues: request.issueIdsOrKeys.map((key) => ({
+      key, fields: { status: { statusCategory: { key: 'done' } } },
+    })) });
+  });
+  const overview = await changeRequests('AA', 'https://example.org');
+  assert.equal(overview.rows[0].done, 101);
+  assert.equal(overview.truncated, false);
+  const gaps = await findProjectGaps('AA', 'https://example.org');
+  assert.deepEqual(gaps.suspectTests, []);
+  assert.deepEqual(batches, [100, 1, 100, 1]);
 });

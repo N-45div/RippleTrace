@@ -7,6 +7,7 @@ import { approvePlan, recordDestination } from './plan/approve.js';
 import { reviewerDecision, reviewerStatus } from './plan/reviewer.js';
 import { readPlan } from './plan/store.js';
 import { findProjectGaps, listAnalysableItems } from './analysis/gaps-live.js';
+import { changeRequests } from './analysis/overview-live.js';
 import { planProgress } from './plan/progress.js';
 import { closureFor, readTaskStatuses } from './gate/check.js';
 import { NODE_TYPES as T } from './engine/model.js';
@@ -69,7 +70,8 @@ const answer = (name, fn) =>
     }
   });
 
-// Traceability gaps and coverage for a whole space.
+// Project overviews read saved plans and live statuses in bulk.
+answer('changeRequests', ({ payload }) => changeRequests(payload?.projectKey, payload?.siteUrl));
 answer('projectGaps', ({ payload }) => findProjectGaps(payload?.projectKey, payload?.siteUrl));
 
 // What-if: analyse any item without changing it. The key comes from the

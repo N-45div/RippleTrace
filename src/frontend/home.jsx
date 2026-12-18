@@ -1,6 +1,7 @@
 // Ripple Trace global page (UI Kit): Apps > Ripple Trace in Jira.
 //
-// One space picker at the top, then three tabs:
+// One space picker at the top, then four tabs:
+//   - Change Requests: approval and task progress across the space
 //   - Traceability gaps: coverage figures and every missing link an auditor
 //     would find (untested requirements, unverified risk controls, ...)
 //   - What-if: pick any requirement, risk control or change request and see
@@ -8,12 +9,14 @@
 //   - Demo setup: create the Aurora Pump demo data in the chosen space
 import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
+  BarChart,
   Box,
   Button,
   DynamicTable,
   Heading,
   Inline,
   Label,
+  Link,
   Lozenge,
   ProgressBar,
   SectionMessage,
@@ -44,6 +47,121 @@ const Problem = ({ title, error }) => (
   </SectionMessage>
 );
 
+// ------------------------------------------------------ change requests
+
+// The installed UI Kit exposes BarChart and ProgressBar. Pair them with
+// native text figures so the exact values are available without hovering.
+function Metric({ label, value, background = 'color.background.neutral' }) {
+  return (
+    <Box padding="space.200" backgroundColor={background}>
+      <Stack space="space.050">
+        <Text>{label}</Text>
+        <Heading as="h4" size="xlarge">{String(value)}</Heading>
+      </Stack>
+    </Box>
+  );
+}
+
+const CHANGE_HEAD = {
+  cells: [
+    { key: 'change', content: 'Change Request' },
+    { key: 'status', content: 'Jira status' },
+    { key: 'approval', content: 'Plan' },
+    { key: 'tasks', content: 'Tasks done' },
+    { key: 'record', content: 'Confluence record' },
+  ],
+};
+
+function changeRow(row) {
+  return {
+    key: row.key,
+    cells: [
+      { key: 'change', content: (
+        <Stack space="space.050">
+          <Link href={row.url} openNewTab>{`${row.key} · ${row.title}`}</Link>
+          <Text>{row.assignee}</Text>
+        </Stack>
+      ) },
+      { key: 'status', content: row.status },
+      { key: 'approval', content: (
+        <Stack space="space.050">
+          <Lozenge appearance={row.approved ? 'success' : 'moved'}>{row.approved ? 'Approved' : 'Awaiting plan'}</Lozenge>
+          {row.approvedOn && <Text>{row.approvedOn}</Text>}
+          {row.approved && <Text>{`Independent reviewer · ${row.independent}`}</Text>}
+        </Stack>
+      ) },
+      { key: 'tasks', content: row.total ? (
+        <Stack space="space.050">
+          <Text>{`${row.done} of ${row.total}`}</Text>
+          <ProgressBar value={row.ratio} appearance={row.ratio === 1 ? 'success' : 'default'} ariaLabel={`${row.key} tasks done`} />
+          {row.unavailable > 0 && <Text>{`${row.unavailable} unavailable`}</Text>}
+        </Stack>
+      ) : row.approved ? 'No tasks' : '—' },
+      { key: 'record', content: row.recordUrl
+        ? <Link href={row.recordUrl} openNewTab>View record</Link>
+        : row.recordError ? 'Write failed' : row.approved ? 'Pending' : '—' },
+    ],
+  };
+}
+
+function ChangesView({ projectKey }) {
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setResult(await call('changeRequests', { projectKey }));
+    } catch (e) {
+      setError(String(e?.message ?? e));
+    } finally {
+      setLoading(false);
+    }
+  }, [projectKey]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  if (loading && !result) return <Spinner label="Reading change requests" />;
+  return (
+    <Stack space="space.200">
+      <Inline alignBlock="center" spread="space-between" shouldWrap>
+        <Heading as="h3">{`Change Requests in ${projectKey}`}</Heading>
+        <Button onClick={refresh} isDisabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button>
+      </Inline>
+      {error && <Problem title="Could not read change requests" error={error} />}
+      {!error && result?.total === 0 && (
+        <SectionMessage title="No Change Requests yet" appearance="information">
+          <Text>Open Demo setup to create the Aurora Pump example, or add a Change Request in this space.</Text>
+        </SectionMessage>
+      )}
+      {!error && result?.total > 0 && (
+        <Stack space="space.200">
+          {result.truncated && <Text>{`Showing the first ${result.total} requests by key. All figures refer to this selection.`}</Text>}
+          <Inline space="space.150" shouldWrap>
+            <Metric label="Change Requests" value={result.total} />
+            <Metric label="Approved plans" value={result.approved} background="color.background.success" />
+            <Metric label="Awaiting plan" value={result.awaiting} background="color.background.warning" />
+            <Metric label="Tasks outstanding" value={result.outstanding} background="color.background.information" />
+          </Inline>
+          <BarChart
+            title="Change Requests by plan progress"
+            data={result.chart}
+            xAccessor="stage"
+            yAccessor="requests"
+            height={240}
+            hideMenu
+          />
+          <Text>Open a request’s Ripple Trace panel to check for drift and preview the closure gate. Unavailable tasks count as outstanding.</Text>
+          <DynamicTable head={CHANGE_HEAD} rows={result.rows.map(changeRow)} rowsPerPage={10} label="Change Requests and plan progress" />
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
 // ---------------------------------------------------------------- gaps
 
 const GAP_STYLE = { 3: 'removed', 2: 'moved', 1: 'default' };
@@ -57,11 +175,11 @@ const GAP_HEAD = {
 
 /** "12 of 13 leaf requirements have a verifying test" with a bar. */
 function Coverage({ label, value }) {
-  const ratio = value.total ? value.covered / value.total : 1;
+  const ratio = value.total ? value.covered / value.total : 0;
   return (
     <Stack space="space.050">
       <Text>{`${label}: ${value.covered} of ${value.total}`}</Text>
-      <ProgressBar value={ratio} appearance={ratio === 1 ? 'success' : 'default'} ariaLabel={label} />
+      {value.total > 0 && <ProgressBar value={ratio} appearance={ratio === 1 ? 'success' : 'default'} ariaLabel={label} />}
     </Stack>
   );
 }
@@ -116,15 +234,18 @@ function GapsView({ projectKey }) {
 
   return (
     <Stack space="space.200">
-      <Heading as="h3">
-        {result.gaps.length === 0 ? 'No traceability gaps' : `${result.gaps.length} traceability gap${result.gaps.length === 1 ? '' : 's'}`}
-      </Heading>
+      <Inline space="space.150" shouldWrap>
+        <Metric label="Work items scanned" value={result.scanned} />
+        <Metric label="Traceability gaps" value={result.gaps.length} background={rows.length ? 'color.background.warning' : 'color.background.success'} />
+        <Metric label="Suspect tests" value={result.suspectTests.length} background="color.background.information" />
+      </Inline>
+      <Heading as="h3">Link coverage</Heading>
       <Inline space="space.400" shouldWrap>
         <Coverage label="Leaf requirements with a verifying test" value={result.coverage.requirements} />
         <Coverage label="Risk controls verified for effectiveness" value={result.coverage.riskControls} />
         <Coverage label="Hazards with a risk control" value={result.coverage.hazards} />
       </Inline>
-      {rows.length > 0 && <DynamicTable head={GAP_HEAD} rows={rows} />}
+      {rows.length > 0 ? <DynamicTable head={GAP_HEAD} rows={rows} rowsPerPage={10} /> : <Text>No traceability gaps found.</Text>}
       <Heading as="h3">{`Suspect tests · ${result.suspectTests.length}`}</Heading>
       <Text>Coverage counts links. A test needs fresh evidence until all its visible plan tasks are done.</Text>
       {result.suspectTests.map((item) => (
@@ -278,7 +399,7 @@ function SetupView({ projectKey, onFinished }) {
     <Stack space="space.200">
       <Text>
         Creates the Aurora Pump demo in this space: a fictional insulin pump with requirements, hazards, risk controls,
-        tests and design documents, all linked. Safe to run again; it only adds what is missing.
+        tests and design documents, all linked. Re-running setup fills in missing items and refreshes remote links.
       </Text>
       <SectionMessage appearance="information" title="Before you start">
         <Text>
@@ -311,8 +432,7 @@ function App() {
   const [projects, setProjects] = useState(null);
   const [project, setProject] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  // Bumped when the demo setup finishes. It is part of the gaps and what-if
-  // views' keys, so React remounts them and they scan the new data.
+  // Bump the view keys when setup finishes so every data tab re-reads Jira.
   const [dataVersion, setDataVersion] = useState(0);
 
   // Load the space picker once. Default to AUR (the demo space) if present.
@@ -337,17 +457,21 @@ function App() {
           <Text>Create a company-managed Jira space first, then reload this page.</Text>
         </SectionMessage>
       ) : (
-        <>
+        <Stack space="space.200">
           <Stack>
             <Label labelFor="space">Jira space</Label>
             <Select id="space" options={projects} value={project} onChange={(o) => o && setProject(o)} />
           </Stack>
           <Tabs id="ripple-trace-home-tabs">
             <TabList>
+              <Tab>Change Requests</Tab>
               <Tab>Traceability gaps</Tab>
               <Tab>What-if</Tab>
               <Tab>Demo setup</Tab>
             </TabList>
+            <TabPanel>
+              <Box paddingBlock="space.200">{project && <ChangesView key={`${project.value}-changes-${dataVersion}`} projectKey={project.value} />}</Box>
+            </TabPanel>
             <TabPanel>
               <Box paddingBlock="space.200">{project && <GapsView key={`${project.value}-${dataVersion}`} projectKey={project.value} />}</Box>
             </TabPanel>
@@ -358,7 +482,7 @@ function App() {
               <Box paddingBlock="space.200">{project && <SetupView projectKey={project.value} onFinished={() => setDataVersion((v) => v + 1)} />}</Box>
             </TabPanel>
           </Tabs>
-        </>
+        </Stack>
       )}
     </Stack>
   );

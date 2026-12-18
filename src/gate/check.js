@@ -11,7 +11,7 @@
 // user could not already see: counts, and the keys of the change's own
 // sub-tasks.
 import { route } from '@forge/api';
-import { jira, runAsApp } from '../platform/rest.js';
+import { jira, mapLimit, runAsApp } from '../platform/rest.js';
 import { analyzeIssue } from '../analysis/analyze.js';
 import { taskStatus } from '../plan/progress.js';
 import { readPlan } from '../plan/store.js';
@@ -29,15 +29,19 @@ const BULK_LIMIT = 100;
  */
 export async function readTaskStatuses(taskKeys) {
   const statuses = new Map();
+  const batches = [];
   for (let i = 0; i < taskKeys.length; i += BULK_LIMIT) {
+    batches.push(taskKeys.slice(i, i + BULK_LIMIT));
+  }
+  await mapLimit(batches, 4, async (issueIdsOrKeys) => {
     const answer = await jira('Read plan tasks', route`/rest/api/3/issue/bulkfetch`, {
       method: 'POST',
-      body: { issueIdsOrKeys: taskKeys.slice(i, i + BULK_LIMIT), fields: ['status'] },
+      body: { issueIdsOrKeys, fields: ['status'] },
     });
     for (const issue of answer.issues ?? []) {
       statuses.set(issue.key, taskStatus(issue));
     }
-  }
+  });
   return statuses;
 }
 
