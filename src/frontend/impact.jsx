@@ -36,9 +36,9 @@ function Owner({ owner }) {
   const who = owner.accountId ? <User accountId={owner.accountId} /> : <Text>{owner.displayName}</Text>;
   return owner.source === 'teamwork-graph' ? (
     <Tooltip content="Found through Teamwork Graph">
-      <Inline space="space.050" alignBlock="center">
+      <Inline space="space.050" alignBlock="baseline" shouldWrap>
         {who}
-        <Lozenge appearance="new">graph</Lozenge>
+        <Lozenge appearance="new">Teamwork Graph</Lozenge>
       </Inline>
     </Tooltip>
   ) : (
@@ -96,7 +96,7 @@ function TaskLink({ task, result }) {
   const status = result.taskStatuses[task.key];
   const href = new URL(`/browse/${task.key}`, result.root.url).href;
   return (
-    <Stack space="space.050">
+    <Stack space="space.050" alignInline="start">
       <Link href={href} openNewTab>{task.key}</Link>
       <Lozenge appearance={status.done ? 'success' : 'default'}>{status.status}</Lozenge>
     </Stack>
@@ -117,7 +117,7 @@ function impactRow(item, task, result) {
         content: (
           <Stack space="space.050">
             <ItemLink item={item} />
-            <Inline space="space.100" shouldWrap alignBlock="center">
+            <Inline space="space.100" shouldWrap alignBlock="baseline">
               <Text>{item.typeLabel}</Text>
               <Owner owner={item.owner} />
             </Inline>
@@ -245,7 +245,7 @@ export function ImpactTable({ result }) {
  * the production warning on the same screen, so it can skip that repeat.
  */
 export function OwnersAndTeams({ result, showNotice = true }) {
-  const { owners, total } = result.summary;
+  const { owners, total, conditional } = result.summary;
   const { teams, deployment } = result;
   const { groups, more } = teamPreview(teams);
   const { deploymentNote, teamNote, visibility } = graphNotes(result);
@@ -253,7 +253,7 @@ export function OwnersAndTeams({ result, showNotice = true }) {
   return (
     <Stack space="space.150">
       <Heading as="h3">Owners of affected items</Heading>
-      <Text>{`${countLabel(total, 'item')} including conditional reviews · ${unassigned} without a known owner`}</Text>
+      <Text>{`${countLabel(total, 'item')}${conditional ? ` · ${conditional} conditional` : ''} · ${unassigned} without a known owner`}</Text>
       {owners.map((owner) => (
         <Inline key={owner.accountId ?? owner.displayName} space="space.100" alignBlock="center">
           <Owner owner={owner} />
