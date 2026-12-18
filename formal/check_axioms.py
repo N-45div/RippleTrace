@@ -18,7 +18,9 @@ BANNED = re.compile(
 
 problems = []
 theorems = set()
-for path in sorted(pathlib.Path("RippleTrace").rglob("*.lean")):
+for path in sorted(pathlib.Path(".").rglob("*.lean")):
+    if ".lake" in path.parts:
+        continue  # build output and downloaded packages
     source = path.read_text(encoding="utf-8")
     for match in BANNED.finditer(source):
         line = source.count("\n", 0, match.start()) + 1

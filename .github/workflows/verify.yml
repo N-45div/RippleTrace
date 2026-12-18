@@ -2,6 +2,9 @@
 #   tests  - the JavaScript unit tests of the app
 #   proofs - Lean 4 compiles the proofs about the decision model in formal/,
 #            then we check that no proof was skipped or rests on an extra axiom
+#   vectors - the proved Lean model recomputes the expected answers that the
+#            JavaScript engine is tested against (src/engine/conformance.test.js),
+#            so nobody can edit those answers by hand without this failing
 name: verify
 
 on:
@@ -22,6 +25,10 @@ jobs:
           node-version: 24
       # The unit tests use only Node built-ins, so no install is needed.
       - run: npm test
+      - name: Check that the test graphs are the ones the generator makes
+        run: |
+          node formal/vectors/make-inputs.mjs > "$RUNNER_TEMP/inputs.json"
+          cmp "$RUNNER_TEMP/inputs.json" formal/vectors/inputs.json
 
   proofs:
     runs-on: ubuntu-latest
@@ -38,3 +45,15 @@ jobs:
       - name: Check that no proof is skipped and only standard axioms are used
         working-directory: formal
         run: python3 check_axioms.py
+      - name: Recompute the expected answers with the Lean model
+        working-directory: formal
+        run: lake exe vectors vectors/inputs.json > "$RUNNER_TEMP/expected.json"
+      - name: Keep the recomputed answers for download
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: expected
+          path: ${{ runner.temp }}/expected.json
+      - name: Check that the committed answers are the ones Lean computed
+        working-directory: formal
+        run: cmp "$RUNNER_TEMP/expected.json" vectors/expected.json
