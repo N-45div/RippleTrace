@@ -18,6 +18,48 @@ hooks.deregister();
 
 const reply = (value, status = 200) => new Response(JSON.stringify(value), { status });
 
+test('a missing pending task blocks only while Jira still lists it as a current child', async (t) => {
+  t.mock.method(console, 'info', () => {});
+  const parent = {
+    key: 'AA-1',
+    fields: {
+      issuetype: { name: 'Requirement' }, subtasks: [{ key: 'AA-10' }],
+      issuelinks: [{ type: { name: 'Verifies' }, inwardIssue: { key: 'AA-2' } }],
+    },
+    properties: { 'rippletrace.pending': { keys: ['AA-10'] } },
+  };
+  const work = [parent, { key: 'AA-2', fields: { issuetype: { name: 'Test Case' } } }];
+  const created = [];
+  user.requestJira = async (path, { method, body }) => {
+    const data = body && JSON.parse(body);
+    if (path.endsWith('/project/AA')) return reply({ id: '1', issueTypes: [{ id: '2', subtask: true }] });
+    if (path.endsWith('/remotelink')) return reply([]);
+    if (path.includes('?fields=subtasks')) return reply(parent);
+    if (path.endsWith('/properties/rippletrace.plan')) return method === 'GET' ? reply({}, 404) : reply({});
+    if (path.endsWith('/bulkfetch')) {
+      // No issue or error entry is returned for AA-10 in either case.
+      return reply({ issues: work.filter((issue) => data.issueIdsOrKeys.includes(issue.key)) });
+    }
+    if (path.endsWith('/issue/bulk')) {
+      created.push(...data.issueUpdates);
+      return reply({ issues: [{ key: 'AA-11' }] }, 201);
+    }
+    if (path.endsWith('/issueLink') || path.endsWith('/issue/AA-2')) return reply({});
+    throw new Error(`Unexpected request ${path}`);
+  };
+  user.requestConfluence = async () => reply({ results: [] });
+  const retry = () => approvePlan('AA-1', 'https://example.org', 'reviewer');
+  await assert.rejects(retry(), /existing sub-tasks could not be checked/);
+  assert.equal(created.length, 0);
+
+  // Deleting the child removes it from Jira's current list, but the
+  // checkpoint from the earlier partial approval still has its key.
+  parent.fields.subtasks = [];
+  const { plan } = await retry();
+  assert.equal(created.length, 1);
+  assert.deepEqual(plan.tasks.map(({ key, itemKey }) => [key, itemKey]), [['AA-11', 'AA-2']]);
+});
+
 test('retry reuses partial Jira successes, retains the default assignee and publishes only to the confirmed space', async (t) => {
   t.mock.method(console, 'info', () => {});
   const issue = (key, name, extra = {}) => ({ key, fields: { issuetype: { name }, summary: key, ...extra } });

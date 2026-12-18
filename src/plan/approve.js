@@ -64,9 +64,9 @@ async function writeRecord(analysis, plan, site, destination, confirmedSpace) {
 async function recoverChildren(parentKey, plan) {
   const parent = await jira('Read sub-tasks', route`/rest/api/3/issue/${parentKey}?fields=subtasks&properties=${PENDING_PROPERTY}`);
   const known = new Set((plan?.tasks ?? []).map((task) => task.key));
-  const childKeys = (parent.fields.subtasks ?? []).map((task) => task.key);
+  const current = new Set((parent.fields.subtasks ?? []).map((task) => task.key));
   const pending = parent.properties?.[PENDING_PROPERTY]?.keys ?? [];
-  const keys = [...new Set([...childKeys, ...pending])].filter((key) => !known.has(key));
+  const keys = [...new Set([...current, ...pending])].filter((key) => !known.has(key));
   const children = [];
   for (let i = 0; i < keys.length; i += 100) {
     const batch = keys.slice(i, i + 100);
@@ -74,10 +74,15 @@ async function recoverChildren(parentKey, plan) {
       method: 'POST',
       body: { issueIdsOrKeys: batch, fields: ['parent'], properties: [TASK_PROPERTY] },
     });
-    if (result.issues?.length !== batch.length) {
+    // A checkpoint can outlive a deleted child. Treat those keys as hints
+    // for recovery, but require a readable match for every current child.
+    // Otherwise we might create a duplicate of a task we cannot inspect.
+    const matching = (result.issues ?? []).filter((issue) => issue.fields?.parent?.key === parentKey);
+    const recovered = new Set(matching.map((issue) => issue.key));
+    if (batch.some((key) => current.has(key) && !recovered.has(key))) {
       throw new Error('Some existing sub-tasks could not be checked. Retry when they are visible to avoid duplicates.');
     }
-    children.push(...result.issues.filter((issue) => issue.fields.parent?.key === parentKey));
+    children.push(...matching);
   }
   return children;
 }
