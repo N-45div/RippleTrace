@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deploymentContext, deploymentKeys, teamRollup } from './context.js';
+import { deploymentContext, deploymentKeys, graphNotes, teamRollup } from './context.js';
 
 const complete = (...nodes) => ({ ok: true, complete: true, nodes });
 const deployment = (id, state, type = 'PRODUCTION') => ({
@@ -21,6 +21,7 @@ test('production activity is deduplicated with links to each affected key', () =
   const context = deploymentContext([
     { key: 'AA-1', result: complete(release, release, deployment('2', 'IN_PROGRESS')) },
     { key: 'AA-2', result: complete(release) },
+    { key: 'AA-3', result: complete() },
   ]);
   assert.match(context.warning, /1 successful, 1 in progress/);
   assert.equal(context.unavailable, null);
@@ -38,8 +39,8 @@ test('other states and non-production successes do not establish a live producti
   assert.match(context.unavailable, /Some deployment information could not be read/);
 });
 
-test('unavailable, empty and partial deployment data never turn into a negative deployment claim', () => {
-  for (const result of [{ ok: false, nodes: [] }, complete(), complete({ __typename: 'Other' })]) {
+test('failed and partial deployment reads never turn into an empty result', () => {
+  for (const result of [{ ok: false, nodes: [] }, { ...complete(), complete: false }, complete({ __typename: 'Other' })]) {
     assert.match(deploymentContext([{ key: 'AA-1', result }]).unavailable, /could not be read/);
   }
   const partial = { ...complete({ __typename: 'ExternalDeployment', id: '123' }), complete: false };
@@ -60,7 +61,27 @@ test('teams are deduplicated per owner and sorted by workload, then by name', ()
   ]));
   assert.deepEqual(teams.groups.map((team) => [team.name, team.items]), [['QA', 5], ['Dev', 3], ['Ops', 3]]);
   assert.deepEqual(teams.groups[0].owners, ['one', 'two']);
-  assert.equal(teams.unavailable, 2);
+  assert.equal(teams.unavailable, 3);
+  assert.match(graphNotes({ teams }).teamNote, /Some team memberships could not be read/);
   const empty = teamRollup(owners, new Map([['one', complete()], ['two', { ok: false, nodes: [qa] }]]));
-  assert.equal(empty.unavailable, 3);
+  assert.equal(empty.unavailable, 2);
+});
+
+test('empty Graph results share one visibility note and skipped or failed reads stay distinct', () => {
+  const deployment = deploymentContext([{ key: 'AA-1', result: complete() }]);
+  const owners = [{ accountId: 'one', items: 1 }];
+  const teams = teamRollup(owners, new Map([['one', complete()]]));
+  assert.equal(deployment.warning, null);
+  assert.equal(deployment.unavailable, null);
+  assert.equal(teams.unavailable, 0);
+  assert.deepEqual(graphNotes({ deployment, teams }), {
+    deploymentNote: 'No linked deployments found in Teamwork Graph.',
+    teamNote: 'No team memberships found in Teamwork Graph.',
+    visibility: 'Deployments and team memberships can exist outside the results visible here.',
+  });
+  assert.match(graphNotes({ deployment }).visibility, /may be deployed/);
+  assert.match(graphNotes({ teams }).visibility, /may belong to teams/);
+  assert.match(graphNotes({ teams: teamRollup([], new Map()) }).teamNote, /No known owners/);
+  assert.match(graphNotes({ teams: teamRollup(owners, new Map()) }).teamNote, /could not be read/);
+  assert.equal(graphNotes({}).visibility, null);
 });

@@ -33,6 +33,7 @@ const issues = [
   issue('3', 'Test Case', [], { accountId: 'one', displayName: 'Pat' }),
 ];
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
+const connection = (...nodes) => ({ edges: nodes.map((node) => ({ node })), pageInfo: { hasNextPage: false } });
 user.requestJira = app.requestJira = async (path, { body }) => {
   if (path.endsWith('fields=issuetype')) return reply(issues[0]);
   if (path.endsWith('/remotelink')) return reply([{ globalId: 'rippletrace:page:9', object: { title: 'Design' } }]);
@@ -55,7 +56,7 @@ test('Graph enrichment includes page owners and overlapping teams, skips entirel
   user.requestTeamworkGraph = async (query, variables) => {
     const field = Object.keys(results).find((name) => query.includes(name));
     calls.push(variables.userId ?? variables.id);
-    return reply({ data: { [field]: { edges: results[field].map((node) => ({ node })) } } });
+    return reply({ data: { [field]: connection(...results[field]) } });
   };
   const result = await analyzeIssue('AA-1', '', 'cloud');
   assert.equal(result.teams.groups[0].items, 2);
@@ -76,6 +77,29 @@ test('Graph enrichment includes page owners and overlapping teams, skips entirel
   assert.match(failed.deployment.unavailable, /could not be read/);
   assert.equal(failed.teams.unavailable, 1);
   assert.equal(failed.stats.teamworkGraph.failed, failed.stats.teamworkGraph.queries);
+});
+
+test('an empty complete Graph page differs from a broken or truncated connection in the record', async () => {
+  const responses = {
+    confluencePageOwners: connection(),
+    atlassianUserInTeams: connection(),
+    jiraWorkItemLinkedExternalPullRequests: connection(),
+    jiraWorkItemLinkedExternalDeployments: connection(),
+  };
+  user.requestTeamworkGraph = async () => reply({ data: responses });
+  const snapshot = async () => recordBody(await analyzeIssue('AA-1', '', 'cloud'), { approvedAt: '2026-12-18' }, '');
+  const body = await snapshot();
+  assert.equal(body.match(/No linked deployments found in Teamwork Graph\./g).length, 1);
+  assert.equal(body.match(/No team memberships found in Teamwork Graph\./g).length, 1);
+  assert.equal(body.match(/outside the results visible here/g).length, 1);
+  assert.doesNotMatch(body, /could not be read/);
+  for (const partial of [connection(null), { edges: [] }, { edges: [], pageInfo: { hasNextPage: true } }]) {
+    responses.atlassianUserInTeams = responses.jiraWorkItemLinkedExternalDeployments = partial;
+    const incomplete = await snapshot();
+    assert.match(incomplete, /Deployment information could not be read/);
+    assert.match(incomplete, /Team memberships could not be read/);
+    assert.doesNotMatch(incomplete, /found in Teamwork Graph\./);
+  }
 });
 
 test('closure tool resolves an explicit or contextual key as a user without writes or Graph access', async (t) => {
@@ -106,10 +130,10 @@ test('page-owner enrichment preserves the changed control warning in analysis, R
     return reply({ issues: work.filter((i) => JSON.parse(body).issueIdsOrKeys.includes(i.key)) });
   });
   user.requestTeamworkGraph = async () => reply({ data: {
-    confluencePageOwners: { edges: [{ node: { __typename: 'AtlassianUser', name: 'Jo', accountId: 'jo' } }] },
-    atlassianUserInTeams: { edges: [] },
-    jiraWorkItemLinkedExternalPullRequests: { edges: [] },
-    jiraWorkItemLinkedExternalDeployments: { edges: [] },
+    confluencePageOwners: connection({ __typename: 'AtlassianUser', name: 'Jo', accountId: 'jo' }),
+    atlassianUserInTeams: connection(),
+    jiraWorkItemLinkedExternalPullRequests: connection(),
+    jiraWorkItemLinkedExternalDeployments: connection(),
   } });
   const analysis = await analyzeIssue('AA-1', '', 'cloud');
   assert.equal(analysis.stats.teamworkGraph.pageOwners, 1);

@@ -22,7 +22,9 @@ export function deploymentContext(results) {
   let incomplete = !results.length;
   for (const { key, result } of results) {
     const deployments = result.nodes.filter((node) => node.__typename === 'ExternalDeployment' && node.id);
-    if (!result.ok || !result.complete || !deployments.length) incomplete = true;
+    // An empty page is a valid answer. A failed/truncated page or a node
+    // we couldn't interpret makes the overall deployment evidence partial.
+    if (!result.ok || !result.complete || deployments.length !== result.nodes.length) incomplete = true;
     for (const node of deployments) {
       if (!byId.has(node.id)) {
         byId.set(node.id, {
@@ -43,9 +45,12 @@ export function deploymentContext(results) {
   const warning = successful || inProgress
     ? `Teamwork Graph links this impact to production deployments (${successful} successful, ${inProgress} in progress). Check the running version and rollback plan before release.`
     : null;
-  const unavailable = !deployments.length
-    ? 'Deployment information could not be read from Teamwork Graph.'
-    : incomplete ? 'Some deployment information could not be read from Teamwork Graph.' : null;
+  let unavailable = null;
+  if (incomplete) {
+    unavailable = deployments.length
+      ? 'Some deployment information could not be read from Teamwork Graph.'
+      : 'Deployment information could not be read from Teamwork Graph.';
+  }
   return { deployments, warning, unavailable };
 }
 
@@ -58,16 +63,52 @@ export function teamRollup(owners, memberships) {
   for (const owner of owners) {
     const result = memberships.get(owner.accountId);
     const seen = new Set();
+    let incomplete = !result?.ok || !result.complete;
     for (const node of result?.nodes ?? []) {
-      if (node.__typename !== 'AtlassianTeam' || !node.id || !node.displayName || seen.has(node.id)) continue;
+      if (node.__typename !== 'AtlassianTeam' || !node.id || !node.displayName) {
+        incomplete = true;
+        continue;
+      }
+      if (seen.has(node.id)) continue;
       seen.add(node.id);
       const team = teams.get(node.id) ?? { id: node.id, name: node.displayName, items: 0, owners: [] };
       team.owners.push(owner.accountId);
       team.items += owner.items;
       teams.set(node.id, team);
     }
-    if (!seen.size || !result.ok || !result.complete) unavailable += 1;
+    // A known owner may have no visible memberships. Count a missing or
+    // incomplete response separately from a successful empty connection.
+    if (incomplete) unavailable += 1;
   }
   const groups = [...teams.values()].sort((a, b) => b.items - a.items || a.name.localeCompare(b.name, 'en'));
-  return { groups, unavailable };
+  return { groups, unavailable, ownerCount: owners.length };
+}
+
+/** Reuse the same evidence wording in UI Kit and the Confluence snapshot.
+ * Empty results say what the user could see. Explain that limit just once
+ * even when both connections were empty. No owner means no lookup ran.
+ */
+export function graphNotes({ deployment, teams }) {
+  const noDeployments = deployment && !deployment.unavailable && !deployment.deployments.length;
+  const noTeams = teams?.ownerCount > 0 && !teams.unavailable && !teams.groups.length;
+  let teamNote = null;
+  if (teams?.unavailable) {
+    teamNote = teams.groups.length
+      ? 'Some team memberships could not be read from Teamwork Graph.'
+      : 'Team memberships could not be read from Teamwork Graph.';
+  } else if (noTeams) {
+    teamNote = 'No team memberships found in Teamwork Graph.';
+  } else if (teams?.ownerCount === 0) {
+    teamNote = 'No known owners to check for team memberships.';
+  }
+
+  let visibility = null;
+  if (noDeployments && noTeams) visibility = 'Deployments and team memberships can exist outside the results visible here.';
+  else if (noDeployments) visibility = 'A release may be deployed even when no deployment link is visible here.';
+  else if (noTeams) visibility = 'Owners may belong to teams outside the results visible here.';
+  return {
+    deploymentNote: noDeployments ? 'No linked deployments found in Teamwork Graph.' : deployment?.unavailable,
+    teamNote,
+    visibility,
+  };
 }

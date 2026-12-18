@@ -2,6 +2,7 @@
 // Confluence audit record. No network calls here, so it is unit tested.
 import { xmlEscape } from '../setup/plan.js';
 import { labelOf } from '../engine/display.js';
+import { graphNotes } from '../engine/context.js';
 import { reviewerStatus } from './reviewer.js';
 
 export const PLAN_PROPERTY = 'rippletrace.plan';
@@ -61,6 +62,7 @@ export function recordBody(analysis, approval, siteUrl) {
   const owner = (item) => item.owner?.accountId ? user(item.owner.accountId) : esc(item.owner?.displayName || 'Unassigned');
   const s = analysis.summary;
   const graph = analysis.stats?.teamworkGraph;
+  const { deploymentNote, teamNote, visibility } = graphNotes(analysis);
   const context = graph?.queries
     ? `${graph.queries} queries, ${graph.failed} incomplete or failed. Found ${graph.pullRequests} linked pull requests and ${graph.pageOwners} page owners.`
     : 'Teamwork Graph context unavailable.';
@@ -97,11 +99,12 @@ export function recordBody(analysis, approval, siteUrl) {
     '<h2>Teamwork Graph</h2>',
     `<p>${esc(context)}</p>`,
     analysis.deployment?.warning ? `<p><strong>${esc(analysis.deployment.warning)}</strong></p>` : '',
-    analysis.deployment?.unavailable ? `<p>${esc(analysis.deployment.unavailable)}</p>` : '',
+    deploymentNote ? `<p>${esc(deploymentNote)}</p>` : '',
     ...(analysis.deployment?.deployments ?? []).map((d) =>
       `<p>${link(d.url, d.name)} · ${esc(d.environment || 'Unknown environment')} · ${esc(d.state)} · ${esc(d.keys.join(', '))}</p>`),
     ...(analysis.teams?.groups ?? []).map((team) => `<p>Team ${esc(team.name)} · ${team.items} affected items</p>`),
-    analysis.teams?.unavailable ? '<p>Some team memberships could not be read.</p>' : '',
+    teamNote ? `<p>${esc(teamNote)}</p>` : '',
+    visibility ? `<p>${esc(visibility)}</p>` : '',
     '<h2>Summary</h2>',
     `<p>${s.definite} of ${s.total} items are definitely affected. ${s.conditional} depend on a reviewed item changing. Safety-relevant · ${s.safetyRelevant ? 'yes' : 'no'}.</p>`,
     '<h2>Definitely affected</h2>',

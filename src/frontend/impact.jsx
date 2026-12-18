@@ -5,6 +5,7 @@ import React from 'react';
 import { DynamicTable, Heading, Inline, Link, Lozenge, ProgressBar, SectionMessage, Stack, Strong, Text, Tooltip, User } from '@forge/react';
 import { NODE_TYPES } from '../engine/model.js';
 import { labelOf } from '../engine/display.js';
+import { graphNotes } from '../engine/context.js';
 
 // Lozenge colour per action, strongest first (see engine/model.js ACTIONS).
 export const ACTION_STYLE = {
@@ -145,20 +146,13 @@ function ActionCounts({ summary, items }) {
   );
 }
 
-/** An empty result may mean insufficient permissions, missing data, or a
- * disconnected integration. Only a positive graph result supports a warning.
- */
+/** Only production activity needs a banner above the impact table. */
 function DeploymentNotice({ deployment }) {
-  if (!deployment) return <Text>Deployment information could not be read from Teamwork Graph.</Text>;
+  if (!deployment?.warning) return null;
   return (
-    <Stack space="space.050">
-      {deployment.warning && (
-        <SectionMessage appearance="warning" title="Production deployment activity">
-          <Text>{deployment.warning}</Text>
-        </SectionMessage>
-      )}
-      {deployment.unavailable && <Text>{deployment.unavailable}</Text>}
-    </Stack>
+    <SectionMessage appearance="warning" title="Production deployment activity">
+      <Text>{deployment.warning}</Text>
+    </SectionMessage>
   );
 }
 
@@ -241,9 +235,13 @@ export function ImpactTable({ result }) {
   return rows.length ? <DynamicTable isFixedSize head={IMPACT_HEAD} rows={rows} /> : null;
 }
 
+/** The panel puts this context on its second tab. What-if already shows
+ * the production warning on the same screen, so it can skip that repeat.
+ */
 export function OwnersAndTeams({ result, showNotice = true }) {
   const { owners, total } = result.summary;
   const { teams, deployment } = result;
+  const { deploymentNote, teamNote, visibility } = graphNotes(result);
   const unassigned = total - owners.reduce((sum, owner) => sum + owner.items, 0);
   return (
     <Stack space="space.150">
@@ -255,8 +253,8 @@ export function OwnersAndTeams({ result, showNotice = true }) {
           <Text>{`${owner.items} affected item${owner.items === 1 ? '' : 's'}`}</Text>
         </Inline>
       ))}
-      <Heading as="h3">Atlassian Teams</Heading>
-      {teams?.groups.length > 0 ? (
+      {teams && <Heading as="h3">Atlassian Teams</Heading>}
+      {teams?.groups.length > 0 && (
         <Stack space="space.100">
           <Text>Teamwork Graph memberships can overlap. One item may appear under several teams.</Text>
           {teams.groups.map((team) => (
@@ -265,11 +263,12 @@ export function OwnersAndTeams({ result, showNotice = true }) {
               {team.owners.map((accountId) => <User key={accountId} accountId={accountId} />)}
             </Inline>
           ))}
-          {teams.unavailable > 0 && <Text>{`Some memberships could not be read for ${teams.unavailable} owners.`}</Text>}
         </Stack>
-      ) : <Text>Team memberships could not be read from Teamwork Graph.</Text>}
-      <Heading as="h3">Linked deployments</Heading>
+      )}
+      {teamNote && <Text>{teamNote}</Text>}
+      {deployment && <Heading as="h3">Linked deployments</Heading>}
       {showNotice && <DeploymentNotice deployment={deployment} />}
+      {deploymentNote && <Text>{deploymentNote}</Text>}
       {deployment?.deployments.map((d, index) => (
         <Inline key={index} space="space.100" alignBlock="center" shouldWrap>
           <ItemLink item={{ title: d.name, url: d.url }} />
@@ -277,6 +276,7 @@ export function OwnersAndTeams({ result, showNotice = true }) {
           <Text>{[d.environmentName, d.state, d.keys.join(', ')].filter(Boolean).join(' · ')}</Text>
         </Inline>
       ))}
+      {visibility && <Text size="small">{visibility}</Text>}
     </Stack>
   );
 }
