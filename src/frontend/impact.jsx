@@ -93,11 +93,13 @@ function TracePath({ root, item }) {
  * for the progress bar and closure preview, including unavailable tasks.
  */
 function TaskLink({ task, result }) {
-  const status = result.taskStatuses[task.key];
-  const href = new URL(`/browse/${task.key}`, result.root.url).href;
+  // Both values are normally present. If one is not, show plain text and
+  // "Unavailable" here so that one cell cannot blank the whole panel.
+  const status = result.taskStatuses?.[task.key] ?? { done: false, status: 'Unavailable' };
+  const href = result.root.url ? new URL(`/browse/${task.key}`, result.root.url).href : null;
   return (
     <Stack space="space.050" alignInline="start">
-      <Link href={href} openNewTab>{task.key}</Link>
+      {href ? <Link href={href} openNewTab>{task.key}</Link> : <Text>{task.key}</Text>}
       <Lozenge appearance={status.done ? 'success' : 'default'}>{status.status}</Lozenge>
     </Stack>
   );
