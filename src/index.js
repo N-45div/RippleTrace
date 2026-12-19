@@ -12,8 +12,8 @@ import { withPlan } from './analysis/plan-view.js';
 
 const resolver = new Resolver();
 
-/** The panel and what-if picker share this read path. Unsupported issue
- * types need only an explanation, so skip plan and task reads for them.
+/** The what-if picker's read path. Unsupported issue types need only an
+ * explanation, so skip plan and task reads for them.
  */
 async function analysisWithPlan(key, siteUrl, cloudId) {
   const analysis = await analyzeIssue(key, siteUrl, cloudId);
@@ -35,8 +35,12 @@ function panelResult(result, accountId) {
 resolver.define('analyzeIssue', async ({ payload, context }) => {
   try {
     const key = context.extension?.issue?.key;
+    const analysis = await analyzeIssue(key, payload?.siteUrl, context.cloudId);
+    // Tests, hazards and ordinary work items only get an explanation. They
+    // cannot be approved, so don't search Confluence for a record space.
+    if (!analysis.supported) return panelResult(analysis, context.accountId);
     const [result, destination] = await Promise.all([
-      analysisWithPlan(key, payload?.siteUrl, context.cloudId),
+      readPlan(key).then((plan) => withPlan(analysis, plan)),
       recordDestination(key.split('-')[0]),
     ]);
     return panelResult({ ...result, destination }, context.accountId);

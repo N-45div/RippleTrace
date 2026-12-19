@@ -110,3 +110,37 @@ test('after partial demo creation the next runner only gets the item still missi
     ['/rest/api/3/issue/AA-101/assignee', 'second'],
   ]);
 });
+
+/** Open the panel on one work item and record every Confluence request. */
+async function openPanel(typeName) {
+  const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
+  const item = { id: '1', key: 'AA-1', fields: { summary: 'Item', issuetype: { name: typeName }, issuelinks: [] } };
+  const confluenceCalls = [];
+  user.requestJira = async (path) => {
+    if (path.endsWith('/bulkfetch')) return reply({ issues: [item] });
+    if (path.endsWith('/remotelink')) return reply([]);
+    if (path.endsWith('/rippletrace.plan')) return reply({}, 404);
+    throw new Error(`Unexpected request ${path}`);
+  };
+  user.requestConfluence = async (path) => {
+    confluenceCalls.push(path);
+    return reply({ results: [{ id: '7', key: 'AADESIGN' }] });
+  };
+  const result = await handler({
+    call: { functionKey: 'analyzeIssue', payload: { siteUrl: 'https://example.atlassian.net' } },
+    context: { extension: { issue: { key: 'AA-1' } } },
+  }, { principal: { accountId: 'person' } });
+  return { result, confluenceCalls };
+}
+
+test('the panel looks for a Confluence destination only when the item can be analysed', async () => {
+  const hazard = await openPanel('Hazard');
+  assert.equal(hazard.result.ok, true);
+  assert.equal(hazard.result.supported, false);
+  assert.deepEqual(hazard.confluenceCalls, []);
+
+  const requirement = await openPanel('Requirement');
+  assert.equal(requirement.result.supported, true);
+  assert.equal(requirement.result.destination.key, 'AADESIGN');
+  assert.equal(requirement.confluenceCalls.length, 1);
+});
