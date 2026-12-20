@@ -117,6 +117,8 @@ The proofs do not cover the JavaScript itself, the fingerprint, path wording or 
 
 The [agent prompt](rovo/prompts/ripple-auditor.txt) and the `rovo:mcp` module share four read-only GET actions. Try a real Jira key, or use the demo prefix when it resolves unambiguously.
 
+The agent needs a site that includes Rovo. Atlassian’s cloud developer sites do not, so use a [demo site](https://developer.atlassian.com/platform/forge/provision-a-demo-development-site/) instead. Select **Ask Rovo**, open the agent list at the top of the chat and search for **Ripple Auditor**. If it is listed twice, either entry works.
+
 | Action | Example request |
 | --- | --- |
 | `analyze-impact` | What does changing CR-1 affect? |
