@@ -23,6 +23,58 @@ const { handler } = await import('../index.js');
 const { user } = await import('@forge/api');
 hooks.deregister();
 
+/** Simulate a new space where Jira accepts a search by type name but only
+ * returns the change request when the query uses the space's type ID.
+ */
+async function loadChangeRequests(projectKey, issueTypes) {
+  const calls = [];
+  const queries = [];
+  user.requestJira = async (path, { method, body }) => {
+    calls.push(`${method} ${path}`);
+    if (path === '/rest/api/3/project/AUR') return Response.json({ issueTypes });
+    if (path === '/rest/api/3/search/jql') {
+      const { jql } = JSON.parse(body);
+      queries.push(jql);
+      const item = { key: 'AUR-2', fields: { summary: 'CR-1: Raise maximum single bolus' } };
+      return Response.json({ issues: jql.includes('issuetype in (10011)') ? [item] : [] });
+    }
+    throw new Error(`Unexpected request ${path}`);
+  };
+  const result = await handler({
+    call: { functionKey: 'changeRequests', payload: { projectKey, siteUrl: 'https://example.atlassian.net' } },
+    context: {},
+  }, { principal: { accountId: 'person' } });
+  return { result, calls, queries };
+}
+
+test('changeRequests searches by the numeric ID of Change request and returns the row', async () => {
+  const { result, calls, queries } = await loadChangeRequests('AUR', [
+    { id: '10011', name: 'Change request' },
+    { id: '10012', name: 'Requirement' },
+    { id: '10013x', name: 'Change Request' },
+  ]);
+  assert.deepEqual(queries, ['project = "AUR" AND issuetype in (10011) ORDER BY key ASC']);
+  assert.deepEqual(calls, ['GET /rest/api/3/project/AUR', 'POST /rest/api/3/search/jql']);
+  assert.equal(result.ok, true);
+  assert.equal(result.total, 1);
+  assert.equal(result.rows[0].key, 'AUR-2');
+});
+
+test('changeRequests skips search when the space has no Ripple Trace work types', async () => {
+  const { result, calls } = await loadChangeRequests('AUR', [{ id: '10001', name: 'Bug' }]);
+  assert.equal(result.ok, true);
+  assert.equal(result.total, 0);
+  assert.deepEqual(calls, ['GET /rest/api/3/project/AUR']);
+});
+
+test('changeRequests rejects an invalid project key before any request', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { result, calls } = await loadChangeRequests('AUR-2', []);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /not a valid Jira project key/);
+  assert.deepEqual(calls, []);
+});
+
 test('approval failures log only the issue key and the error message', async (t) => {
   const log = t.mock.method(console, 'error', () => {});
   const answer = await handler({

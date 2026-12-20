@@ -151,9 +151,14 @@ test('project views request plan properties and fetch task status in bounded bat
   const testCase = { ...issues[2], fields: { ...issues[2].fields, labels: ['suspect'] } };
   const batches = [];
   t.mock.method(user, 'requestJira', async (path, { body }) => {
+    if (path.endsWith('/project/AA')) {
+      return reply({ issueTypes: [{ id: '11', name: 'Change Request' }, { id: '12', name: 'Test Case' }] });
+    }
     const request = JSON.parse(body);
     if (path.endsWith('/search/jql')) {
       assert.deepEqual(request.properties, ['rippletrace.plan']);
+      const ids = request.fields.includes('labels') ? '11, 12' : '11';
+      assert.equal(request.jql, `project = "AA" AND issuetype in (${ids}) ORDER BY key ASC`);
       return reply({ issues: request.fields.includes('labels') ? [root, testCase] : [root] });
     }
     assert.ok(path.endsWith('/bulkfetch'));

@@ -1,4 +1,4 @@
-import { searchIssues, rippleItemsJql } from '../jira/search.js';
+import { searchRippleItems } from '../jira/search.js';
 import { readTaskStatuses } from '../gate/check.js';
 import { siteOrigin } from '../platform/site.js';
 import { NODE_TYPES } from '../engine/model.js';
@@ -15,10 +15,12 @@ const LIMIT = 100;
  */
 export async function changeRequests(projectKey, siteUrl) {
   const site = siteOrigin(siteUrl);
-  const issues = await searchIssues(
-    rippleItemsJql(projectKey, [NODE_TYPES.CHANGE_REQUEST]),
-    ['summary', 'assignee', 'status'], LIMIT + 1, [PLAN_PROPERTY]
-  );
+  const issues = await searchRippleItems(projectKey, {
+    nodeTypes: [NODE_TYPES.CHANGE_REQUEST],
+    fields: ['summary', 'assignee', 'status'],
+    max: LIMIT + 1,
+    properties: [PLAN_PROPERTY],
+  });
   const visible = issues.slice(0, LIMIT);
   const statuses = await readTaskStatuses(overviewTaskKeys(visible));
   return { ...changeOverview(visible, statuses, site), truncated: issues.length > LIMIT };
