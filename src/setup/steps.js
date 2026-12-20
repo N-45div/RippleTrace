@@ -126,7 +126,7 @@ async function stepSchema({ projectKey }) {
         method: 'PUT',
         body: { issueTypeIds: add },
       });
-      log.push(`Added ${add.length} work types to "${scheme.name}"`);
+      log.push(`Added ${countLabel(add.length, 'work type')} to "${scheme.name}"`);
     }
   }
 
@@ -144,7 +144,7 @@ async function stepSchema({ projectKey }) {
     log.push(`Created link type ${def.name} (${def.outward} / ${def.inward})`);
   }
 
-  return { summary: log.length ? `${log.length} changes` : 'Already set up', log };
+  return { summary: log.length ? countLabel(log.length, 'change') : 'Already set up', log };
 }
 
 // ---------------------------------------------------------------- step 2
@@ -244,7 +244,7 @@ async function stepLinks({ projectKey }) {
   }
 
   await mapLimit(rest, CONCURRENCY, create);
-  return { summary: `Created ${todo.length} links`, log: [`Link orientation: ${flipped ? 'flipped' : 'as sent'}`], changeRequestKey };
+  return { summary: `Created ${countLabel(todo.length, 'link')}`, log: [`Link orientation: ${flipped ? 'flipped' : 'as sent'}`], changeRequestKey };
 }
 
 // ---------------------------------------------------------------- step 4
@@ -343,7 +343,7 @@ async function stepDocs({ projectKey, siteUrl }) {
   );
   log.push(`Linked ${remote.length} pages and pull requests to requirements`);
 
-  return { summary: `Space ${space.key}: ${pages.size} pages, ${remote.length} remote links`, log };
+  return { summary: `Space ${space.key}: ${countLabel(pages.size, 'page')}, ${countLabel(remote.length, 'remote link')}`, log };
 }
 
 // ---------------------------------------------------------------- entry

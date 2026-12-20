@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { NODES } from '../demo/insulin-pump.js';
-import { DEMO_LABEL, ISSUE_TYPES } from '../jira/schema.js';
+import { DEMO_LABEL, ISSUE_TYPES, LINK_TYPES } from '../jira/schema.js';
 import { summaryFor } from '../setup/plan.js';
 
 // Use the installed resolver to exercise the same invocation boundary as the
@@ -123,6 +123,33 @@ function demoSite({ partial = false } = {}) {
   }, { principal: { accountId } });
   return { setup, batches, assignments };
 }
+
+test('demo setup reports 1 change for a scheme update and 11 changes for a fresh site', async () => {
+  const types = Object.values(ISSUE_TYPES).map(({ name }, i) => ({ name, id: String(i + 1) }));
+  const scheme = { id: '7', name: 'Demo', isDefault: false };
+  for (const fresh of [false, true]) {
+    let nextId = 1;
+    user.requestJira = async (path, { method }) => {
+      if (method === 'POST') return Response.json({ id: String(nextId++) });
+      if (method === 'PUT') return new Response(null, { status: 204 });
+      if (path.endsWith('/project/AA')) return Response.json({ id: '1', key: 'AA' });
+      if (path.endsWith('/issuetype')) return Response.json(fresh ? [] : types);
+      if (path.includes('/issuetypescheme/project?')) return Response.json({ values: [{ issueTypeScheme: scheme }] });
+      if (path.includes('/issuetypescheme/mapping?')) {
+        const values = fresh ? [] : types.slice(1).map(({ id }) => ({ issueTypeId: id }));
+        return Response.json({ values });
+      }
+      if (path.endsWith('/issueLinkType')) return Response.json({ issueLinkTypes: fresh ? [] : Object.values(LINK_TYPES) });
+      throw new Error(`Unexpected request ${path}`);
+    };
+    const result = await handler({
+      call: { functionKey: 'setupStep', payload: { step: 'schema', projectKey: 'AA' } },
+      context: {},
+    }, { principal: { accountId: 'runner' } });
+    assert.equal(result.summary, fresh ? '11 changes' : '1 change');
+    if (!fresh) assert.deepEqual(result.log, ['Added 1 work type to "Demo"']);
+  }
+});
 
 test('demo setup tries only new keys as the signed-in person and tolerates denied assignment', async () => {
   const { setup, batches, assignments } = demoSite();
