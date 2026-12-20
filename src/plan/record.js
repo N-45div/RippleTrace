@@ -97,9 +97,10 @@ export function recordBody(analysis, approval, siteUrl) {
     `<td>${esc(item.why)}</td><td>${esc(item.reference)}</td>` +
     `<td>${taskByItem.has(item.key) ? link(`${siteUrl}/browse/${taskByItem.get(item.key)}`, taskByItem.get(item.key)) : ''}</td></tr>`;
 
+  // Give all eight columns room so Confluence can avoid breaking words mid-line.
   const table = (items) =>
     items.length
-      ? `<table><tbody><tr><th>Action</th><th>Item</th><th>Type</th><th>Owner</th><th>Trace path</th><th>Why</th><th>Reference</th><th>Task</th></tr>${items.map(row).join('')}</tbody></table>`
+      ? `<table data-layout="full-width"><tbody><tr><th>Action</th><th>Item</th><th>Type</th><th>Owner</th><th>Trace path</th><th>Why</th><th>Reference</th><th>Task</th></tr>${items.map(row).join('')}</tbody></table>`
       : '<p>None.</p>';
 
   const definite = analysis.impacted.filter((i) => !i.conditional);

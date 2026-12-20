@@ -52,6 +52,12 @@ test('the record puts the Lean model note directly after the ruleset and fingerp
   assert.ok(body.includes(`${ruleSet}<p>${RULESET_PROVENANCE}</p>`));
 });
 
+test('all three record tables use the full Confluence page width', async () => {
+  const body = recordBody(await demoAnalysis(), { approvedAt: '2026-12-07T10:00:00Z' }, 'https://s.atlassian.net');
+  const tables = body.match(/<table\b[^>]*>/g);
+  assert.deepEqual(tables, Array(3).fill('<table data-layout="full-width">'));
+});
+
 test('the audit record lists every item, links tasks and never claims compliance', async () => {
   const analysis = await demoAnalysis();
   const approval = { accountId: 'abc-123', approvedAt: '2026-12-07T10:00:00.000Z', tasks: [{ key: 'AUR-50', itemKey: 'TC-1' }] };
